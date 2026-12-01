@@ -3,10 +3,10 @@ from __future__ import annotations
 import asyncio
 import time
 
-from fatfish import users
-from fatfish.config import Settings
-from fatfish.db import Database
-from fatfish.scheduler import Scheduler
+from raindrops import users
+from raindrops.config import Settings
+from raindrops.db import Database
+from raindrops.scheduler import Scheduler
 
 
 class FakeEngine:
@@ -152,3 +152,48 @@ def test_precheck_revise_updates_thought(tmp_path):
             await db.close()
 
     asyncio.run(scenario())
+
+
+def test_autonomy_outcome_summary():
+    from types import SimpleNamespace
+
+    from raindrops.scheduler import autonomy_outcome_summary
+
+    def call(name, **arguments):
+        return SimpleNamespace(name=name, arguments=arguments)
+
+    summary, level = autonomy_outcome_summary(
+        SimpleNamespace(
+            tool_calls=[call("no_op", reason="刚说完晚安，等早上")],
+            outgoing=[],
+            error=None,
+        )
+    )
+    assert "没做什么" in summary
+    assert "刚说完晚安" in summary
+    assert level == 1
+
+    summary, level = autonomy_outcome_summary(
+        SimpleNamespace(
+            tool_calls=[call("browse_douyin", keywords="历史")],
+            outgoing=[],
+            error=None,
+        )
+    )
+    assert "开始刷抖音" in summary
+    assert level == 2
+
+    summary, level = autonomy_outcome_summary(
+        SimpleNamespace(
+            tool_calls=[call("web_search", query="AI")],
+            outgoing=[SimpleNamespace(kind="text")],
+            error=None,
+        )
+    )
+    assert "查了资料" in summary
+    assert "发了 1 条消息" in summary
+    assert level == 2
+
+    summary, level = autonomy_outcome_summary(None)
+    assert "没有产生结果" in summary
+    assert level == 1

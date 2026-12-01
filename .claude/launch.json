@@ -2,10 +2,16 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "fatfish-preview",
+      "name": "raindrops-preview",
       "runtimeExecutable": "cmd",
       "runtimeArgs": ["/c", "scripts\\preview_web.cmd"],
       "port": 8081
+    },
+    {
+      "name": "raindrops-3d",
+      "runtimeExecutable": "cmd",
+      "runtimeArgs": ["/c", "cd frontend && npm run dev"],
+      "port": 5173
     }
   ]
 }

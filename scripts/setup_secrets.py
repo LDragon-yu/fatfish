@@ -27,7 +27,7 @@ EXAMPLE_ENV = ROOT / ".env.example"
 
 SECRETS = [
     ("DEEPSEEK_API_KEY", "DeepSeek API key（聊天模型）"),
-    ("MIMO_API_KEY", "MiMo API key（茉莉 / 克隆 TTS）"),
+    ("MIMO_API_KEY", "MiMo API key（预置音色 / 克隆 TTS）"),
     ("SILICONFLOW_API_KEY", "SiliconFlow API key（SenseVoice ASR）"),
     ("BREEZE_API_KEY", "Breeze Blue API key（可选 TTS / 克隆）"),
 ]
@@ -92,7 +92,7 @@ def write_private(path: Path, text: str) -> None:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="交互式写入 fatfish API key")
+    parser = argparse.ArgumentParser(description="交互式写入 raindrops API key")
     parser.add_argument(
         "--env-file",
         default=str(DEFAULT_ENV),
@@ -133,8 +133,8 @@ def main() -> int:
     print("  . .venv/bin/activate")
     print("  python scripts/tts_mimo.py --dry-run")
     print("  python scripts/tts_mimo.py")
-    print("  python -m fatfish        # 真实模型模式（有 DEEPSEEK_API_KEY 时）")
-    print("  python -m fatfish.cli")
+    print("  python -m raindrops        # 真实模型模式（有 DEEPSEEK_API_KEY 时）")
+    print("  python -m raindrops.cli")
     return 0
 
 

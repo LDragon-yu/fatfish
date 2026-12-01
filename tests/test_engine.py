@@ -4,13 +4,14 @@ import asyncio
 import json
 import time
 
-from fatfish import state, users
-from fatfish.config import Settings
-from fatfish.context import ContextBuilder
-from fatfish.db import Database
-from fatfish.engine import Engine
-from fatfish.llm import MockLLM
-from fatfish.models import LLMResponse, LLMToolCall
+from raindrops import state, users
+from raindrops.character import service as character_service
+from raindrops.config import Settings
+from raindrops.context import ContextBuilder
+from raindrops.db import Database
+from raindrops.engine import Engine
+from raindrops.llm import MockLLM
+from raindrops.models import LLMResponse, LLMToolCall
 
 
 class FakeTTS:
@@ -56,14 +57,17 @@ def test_mock_turn_sends_voice_and_updates_world(tmp_path):
             assert topics and topics[0]["name"] == "面试"
             assert topics[0]["next_check_at"] > time.time()
 
-            facts = await db.list_facts(user_id)
-            assert facts and "面试" in facts[0]["content"]
+            memories = await db.list_memories(user_id)
+            assert memories and "面试" in memories[0]["content"]
 
             thoughts = await db.list_pending_thoughts(user_id)
             assert thoughts and thoughts[0]["topic"] == "面试"
 
-            mood, rel = await state.load_state(db, user_id)
-            assert mood["worry"] > 5
+            _, rel = await state.load_state(db, user_id)
+            character = await character_service.load_snapshot(db, user_id)
+            assert any(
+                item["id"] == "害怕" for item in character["mood"]["specials"]
+            )
             assert rel["trust"] > state.default_relationship()["trust"]
 
             decisions = await db.recent_decisions(user_id, 5)
@@ -90,6 +94,40 @@ def test_duplicate_source_id_is_ignored(tmp_path):
             assert first.duplicate is False
             assert second.duplicate is True
             assert await db.count_messages(user_id) == 2
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_engine_logs_model_reasoning(tmp_path):
+    async def scenario():
+        settings, db = _make_engine(tmp_path)
+        await db.connect()
+        try:
+            user_id = await _make_user(db)
+            script = [
+                LLMResponse(
+                    content=None,
+                    reasoning="先想想他现在是不是在忙",
+                    tool_calls=[
+                        LLMToolCall(
+                            id="m1",
+                            name="send_text",
+                            arguments={"text": "在忙吗"},
+                        )
+                    ],
+                )
+            ]
+            engine = Engine(
+                db,
+                settings,
+                MockLLM(script=script),
+                ContextBuilder(db, settings),
+            )
+            await engine.handle_user_message(user_id, "在吗")
+            decision = (await db.recent_decisions(user_id, 1))[0]
+            assert "先想想" in decision["reasoning"]
         finally:
             await db.close()
 
@@ -397,6 +435,89 @@ def test_engine_stores_media_and_sends_image_parts(tmp_path):
             last_user = [m for m in llm.calls[0] if m["role"] == "user"][-1]
             assert isinstance(last_user["content"], list)
             assert any(part["type"] == "image_url" for part in last_user["content"])
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_autonomy_no_op_keeps_autonomy_topic(tmp_path):
+    async def scenario():
+        settings, db = _make_engine(tmp_path)
+        await db.connect()
+        try:
+            user_id = await _make_user(db)
+            from raindrops.tools import ToolExecutor
+
+            executor = ToolExecutor(
+                db, settings, user_id, thought_topic="自主时间"
+            )
+            result = await executor.execute(
+                "no_op",
+                {"reason": "想自己待一会儿", "next_think_minutes": 30},
+            )
+            assert result["ok"] is True
+            thoughts = await db.list_pending_thoughts(user_id)
+            assert thoughts and thoughts[0]["topic"] == "自主时间"
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_schedule_think_does_not_duplicate_with_no_op(tmp_path):
+    async def scenario():
+        settings, db = _make_engine(tmp_path)
+        await db.connect()
+        try:
+            user_id = await _make_user(db)
+            from raindrops.tools import ToolExecutor
+
+            executor = ToolExecutor(db, settings, user_id)
+            await executor.execute(
+                "no_op",
+                {"reason": "先安静着", "next_think_minutes": 30},
+            )
+            duplicate = await executor.execute(
+                "schedule_think",
+                {"in_minutes": 30, "reason": "再提醒一次"},
+            )
+            assert duplicate.get("deduped") is True
+            thoughts = await db.list_pending_thoughts(user_id)
+            assert len(thoughts) == 1
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_no_op_suppresses_content_on_user_turn(tmp_path):
+    class SilentLLM:
+        async def chat(self, messages, tools=None):
+            return LLMResponse(
+                content="这条本来会被当成文字发出去",
+                tool_calls=[
+                    LLMToolCall(
+                        id="c1",
+                        name="no_op",
+                        arguments={"reason": "对方只是知会，不用回"},
+                    )
+                ],
+            )
+
+    async def scenario():
+        settings, db = _make_engine(tmp_path)
+        await db.connect()
+        try:
+            user_id = await _make_user(db)
+            engine = Engine(
+                db, settings, SilentLLM(), ContextBuilder(db, settings)
+            )
+            result = await engine.handle_user_message(
+                user_id, "我先去忙了，各自忙各自的"
+            )
+            assert result.outgoing == []
+            assert await db.count_messages(user_id) >= 1
         finally:
             await db.close()
 

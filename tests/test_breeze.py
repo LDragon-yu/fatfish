@@ -2,9 +2,9 @@ from __future__ import annotations
 
 import asyncio
 
-from fatfish import voices
-from fatfish.config import Settings
-from fatfish.tts import BreezeTTS, TTSService, build_tts
+from raindrops import voices
+from raindrops.config import Settings
+from raindrops.tts import BreezeTTS, TTSService, build_tts
 
 
 def _settings(tmp_path) -> Settings:

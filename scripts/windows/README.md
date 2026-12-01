@@ -7,7 +7,7 @@ Windows 11
 ├─ NapCat OneKey（内置独立 QQ，登录小号）
 ├─ Python 核心（本仓库）
 ├─ ffmpeg
-└─ start_fatfish.cmd / stop_fatfish.cmd
+└─ start_raindrops.cmd / stop_raindrops.cmd
 ```
 
 你本机不装 QQ 大号，所以不需要虚拟机隔离。
@@ -17,10 +17,10 @@ Windows 11
 - Python 3.12（安装时勾选 Add to PATH）。
 - ffmpeg：`winget install Gyan.FFmpeg`，或下载后把 `bin` 加进 PATH；
   如果不在 PATH，在 `.env` 里设置 `FFMPEG_PATH=C:\ffmpeg\bin\ffmpeg.exe`。
-- 项目放到例如 `C:\fatfish`。
+- 项目放到例如 `D:\Raindrops`。
 
 ```powershell
-cd C:\fatfish
+cd D:\Raindrops
 py -3.12 -m venv .venv
 .\.venv\Scripts\pip install -r requirements.txt
 ```
@@ -28,14 +28,14 @@ py -3.12 -m venv .venv
 也可以不用 venv，改用 conda（推荐装 ffmpeg 时一起用 conda）：
 
 ```powershell
-conda create -n fatfish -c conda-forge --override-channels python=3.12 pip -y
-conda activate fatfish
+conda create -n raindrops -c conda-forge --override-channels python=3.12 pip -y
+conda activate raindrops
 pip install -r requirements.txt
 conda install -c conda-forge ffmpeg -y
 ```
 
-`start_fatfish.ps1` 依次查找 `-Python` 参数、`FATFISH_PYTHON` 环境变量、`.venv`、
-conda 名为 `fatfish` 的环境；用 conda 环境时会自动把环境的 `Library\bin` 加进 PATH，
+`start_raindrops.ps1` 依次查找 `-Python` 参数、`RAINDROPS_PYTHON` / 旧 `FATFISH_PYTHON` 环境变量、`.venv`、
+conda 名为 `raindrops` 或旧名 `fatfish` 的环境；用 conda 环境时会自动把环境的 `Library\bin` 加进 PATH，
 conda 装的 ffmpeg 无需再改 `FFMPEG_PATH`。
 
 ## 2. 配置
@@ -53,8 +53,8 @@ FFMPEG_PATH=ffmpeg
 ```
 
 `SILICONFLOW_*` 已配置为 references 模式，使用 `private/voice/simple.mp3` / `simple.txt`。
-把这两个文件从服务器复制到 Windows 的 `C:\fatfish\private\voice\`，**不要改名**。
-`.env` 可以重新跑 `setup_secrets.py` 生成，也可以单独从服务器复制。
+把这两个文件放到 `D:\Raindrops\private\voice\`，**不要改名**。
+`.env` 可以重新跑 `setup_secrets.py` 生成，也可以单独从旧机器复制。
 
 ## 3. 安装并配置 QQ / NapCat（2026-11 之后）
 
@@ -64,8 +64,8 @@ NapCat 上游已于 2026-11-12 终止，官方 Release 全部撤下，OneKey 一
 本机已完成的布局：
 
 ```text
-D:\LLBot\napcat_probe\QQ_9.9.33_260813_x64_01.exe   # QQ 安装包（SHA256 已校验）
-D:\NapCat\NapCat.Shell\                               # 归档 NapCat
+D:\Raindrops\vendor\LLBot\napcat_probe\QQ_9.9.33_260813_x64_01.exe   # QQ 安装包（SHA256 已校验）
+D:\Raindrops\vendor\NapCat\NapCat.Shell\                            # 归档 NapCat
   ├─ config\onebot11.json           # 反向 WS 模板（含 token）
   ├─ config\onebot11_<小号QQ>.json  # 登录后自动生成并继承
   └─ config\webui.json              # WebUI 127.0.0.1:6099，token 见文件
@@ -74,7 +74,7 @@ D:\NapCat\NapCat.Shell\                               # 归档 NapCat
 安装步骤：
 
 1. 安装 `QQ_9.9.33_260813_x64_01.exe`。**不要升级 QQ**，NapCat 4.18.42 适配该版本。
-2. 双击 `D:\NapCat\NapCat.Shell\launcher.bat`，会请求管理员权限并注入 QQ。
+2. 双击 `D:\Raindrops\vendor\NapCat\NapCat.Shell\launcher.bat`，会请求管理员权限并注入 QQ。
 3. QQ 登录界面用小号扫码；NapCat 控制台会显示 WebUI 地址。
 4. 反向 WS 已在 `config\onebot11.json` 预配置为 `ws://127.0.0.1:8080/onebot/ws`，
    token 与 `.env` 的 `ONEBOT_ACCESS_TOKEN` 一致，登录后自动连接。
@@ -87,30 +87,30 @@ NapCat 的 WebUI 和反向 WS 都只在本机，不要暴露公网。
 ## 4. 启动
 
 ```powershell
-cd C:\fatfish
-.\scripts\windows\start_fatfish.cmd -NapCatDir "D:\NapCat\NapCat.Shell"
+cd D:\Raindrops
+.\scripts\windows\start_raindrops.cmd
 ```
 
-如果 NapCat/QQ 已经在运行（比如你已经手动启动并扫码），加 `-NoNapCat` 只启动 core，
-避免重复注入 QQ：
+默认会在 `vendor\NapCat` 下找 `launcher.bat`。如果 NapCat/QQ 已经在运行（比如你已经手动启动并扫码），
+加 `-NoNapCat` 只启动 core，避免重复注入 QQ：
 
 ```powershell
-.\scripts\windows\start_fatfish.cmd -NoNapCat
+.\scripts\windows\start_raindrops.cmd -NoNapCat
 ```
 
-也可以先设置环境变量，之后直接双击 `start_fatfish.cmd`：
+也可以显式指定路径：
 
 ```powershell
-setx FATFISH_NAPCAT_DIR "D:\NapCat\NapCat.Shell"
+setx RAINDROPS_NAPCAT_DIR "D:\Raindrops\vendor\NapCat"
 ```
 
 脚本会：
 
 1. 启动 NapCat（新窗口）；
-2. 启动 `python -m fatfish`（新窗口，日志在这里）；
+2. 启动 `python -m raindrops`（新窗口，日志在这里）；
 3. 等 WebChat 起来后打开 `http://127.0.0.1:8080`。
 
-停止：双击 `stop_fatfish.cmd`，或关闭两个窗口。
+停止：双击 `stop_raindrops.cmd`，或关闭两个窗口。
 
 ## 5. 验收
 
@@ -123,7 +123,7 @@ setx FATFISH_NAPCAT_DIR "D:\NapCat\NapCat.Shell"
 ## 6. 长期运行
 
 - 插电，关闭睡眠/休眠，合盖设为“不采取任何操作”；
-- 可选：任务计划程序在登录时运行 `start_fatfish.cmd`；
+- 可选：任务计划程序在登录时运行 `start_raindrops.cmd`；
 - 锁 QQ/NapCat 版本，关闭 QQ 自动更新；保留安装包；
 - 定期备份 `private/`（聊天、记忆、语音样本）和 NapCat 配置；
 - 用 QQ 小号；第三方协议端有风控和 ToS 风险。

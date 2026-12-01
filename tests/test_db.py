@@ -1,11 +1,12 @@
 from __future__ import annotations
 
 import asyncio
+import sqlite3
 import time
 
-from fatfish import users
-from fatfish.config import Settings
-from fatfish.db import Database
+from raindrops import users
+from raindrops.config import Settings
+from raindrops.db import Database
 
 
 def _run(tmp_path, coro_fn):
@@ -182,5 +183,108 @@ def test_memory_admin_crud(tmp_path):
         message_id = await db.add_message(user_id, "user", "可删除消息")
         assert await db.delete_message(user_id, message_id) == 1
         assert await db.count_messages(user_id) == 0
+
+    _run(tmp_path, scenario)
+
+
+def test_character_events_level_migration(tmp_path):
+    settings = Settings.for_test(tmp_path)
+    settings.db_path.parent.mkdir(parents=True, exist_ok=True)
+    now = time.time()
+    raw = sqlite3.connect(settings.db_path)
+    raw.execute(
+        "CREATE TABLE character_events ("
+        "id INTEGER PRIMARY KEY AUTOINCREMENT,"
+        "user_id INTEGER NOT NULL DEFAULT 1,"
+        "ts REAL NOT NULL,"
+        "kind TEXT NOT NULL,"
+        "source TEXT NOT NULL DEFAULT '',"
+        "summary TEXT NOT NULL DEFAULT '',"
+        "meta TEXT NOT NULL DEFAULT '{}')"
+    )
+    rows = [
+        ("user_message", "user", "hi", "{}"),
+        ("proactive_sent", "scheduler", "我来啦", "{}"),
+        (
+            "tool_call",
+            "tool",
+            "web_search",
+            '{"tool": "web_search", "ok": true}',
+        ),
+        (
+            "tool_call",
+            "tool",
+            "send_text",
+            '{"tool": "send_text", "ok": true}',
+        ),
+        ("virtue_change", "user", "诚实 +1", "{}"),
+    ]
+    raw.executemany(
+        "INSERT INTO character_events"
+        "(user_id,ts,kind,source,summary,meta) VALUES(1,?,?,?,?,?)",
+        [(now, kind, source, summary, meta) for kind, source, summary, meta in rows],
+    )
+    raw.execute("PRAGMA user_version=10")
+    raw.commit()
+    raw.close()
+
+    async def scenario():
+        db = Database(settings.db_path)
+        await db.connect()
+        try:
+            all_events = await db.list_character_events(1, min_level=0)
+            levels = {
+                event["summary"]: int(event["level"])
+                for event in all_events
+            }
+            assert levels["hi"] == 0
+            assert levels["我来啦"] == 2
+            assert levels["web_search"] == 1
+            assert levels["send_text"] == 0
+            assert levels["诚实 +1"] == 1
+            visible = await db.list_character_events(1, min_level=1)
+            assert "hi" not in {event["summary"] for event in visible}
+            assert "web_search" in {
+                event["summary"] for event in visible
+            }
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_character_events_cursor_pagination(tmp_path):
+    async def scenario(db, settings, user_id):
+        base = 1000.0
+        for index in range(4):
+            await db.add_character_event(
+                user_id, "thought_fired", summary=f"e{index}", ts=base + index
+            )
+        # 同一秒的两条，用 id 兜底排序，游标不能漏也不能重。
+        await db.add_character_event(
+            user_id, "thought_fired", summary="e4", ts=base + 3
+        )
+        await db.add_character_event(
+            user_id, "thought_fired", summary="e5", ts=base + 3
+        )
+
+        page1 = await db.list_character_events(user_id, limit=2, min_level=1)
+        assert [event["summary"] for event in page1] == ["e5", "e4"]
+        page2 = await db.list_character_events(
+            user_id,
+            limit=2,
+            min_level=1,
+            before_ts=page1[-1]["ts"],
+            before_id=page1[-1]["id"],
+        )
+        assert [event["summary"] for event in page2] == ["e3", "e2"]
+        page3 = await db.list_character_events(
+            user_id,
+            limit=2,
+            min_level=1,
+            before_ts=page2[-1]["ts"],
+            before_id=page2[-1]["id"],
+        )
+        assert [event["summary"] for event in page3] == ["e1", "e0"]
 
     _run(tmp_path, scenario)

@@ -10,6 +10,13 @@ __pycache__/
 .env
 private/
 out/
+.tmp/
+vendor/
+
+# Private chat archives (never commit)
+高雨潇聊天归档/
+高雨潇聊天归档.zip
+备用整合包.zip
 
 # Audio / voice samples (never commit voice data)
 *.wav
@@ -26,3 +33,6 @@ out/
 
 # build/package output
 dist/
+
+# frontend deps
+frontend/node_modules/

@@ -2,45 +2,33 @@ from __future__ import annotations
 
 import asyncio
 
-from fatfish import prompts, users, voices
-from fatfish.config import Settings
-from fatfish.context import ContextBuilder
-from fatfish.db import Database
+from raindrops import prompts, users, voices
+from raindrops.config import Settings
+from raindrops.context import ContextBuilder
+from raindrops.db import Database
 
 
-def test_prompts_are_isolated_per_user(tmp_path):
+def test_user_prompt_files_do_not_override_role_system(tmp_path):
     async def scenario():
         settings = Settings.for_test(tmp_path)
         db = Database(settings.db_path)
         await db.connect()
         try:
-            first = await users.create_user(db, "10001")
-            second = await users.create_user(db, "10002")
+            user = await users.create_user(db, "10001")
+            user_id = int(user["id"])
             prompts.save_prompt(
-                settings, "persona", "你是甲，只在第一个用户的聊天里出现。",
-                int(first["id"]),
+                settings,
+                "persona",
+                "这是旧版用户私有提示词，不应进入新的角色 system prompt。",
+                user_id,
             )
-            prompts.save_prompt(
-                settings, "persona", "你是乙，只在第二个用户的聊天里出现。",
-                int(second["id"]),
+            builder = ContextBuilder(db, settings)
+            messages = await builder.build(
+                user_id, "user", user_text="在吗"
             )
-
-            text_first = prompts.stable_system(
-                settings, user_id=int(first["id"])
-            )
-            text_second = prompts.stable_system(
-                settings, user_id=int(second["id"])
-            )
-            assert "你是甲" in text_first
-            assert "你是乙" not in text_first
-            assert "你是乙" in text_second
-            assert "你是甲" not in text_second
-            assert prompts.is_customized(
-                settings, "persona", int(first["id"])
-            )
-            assert not prompts.is_customized(
-                settings, "persona", int(second["id"]) + 100
-            )
+            system = messages[0]["content"]
+            assert "这是旧版用户私有提示词" not in system
+            assert "24 岁" in system
         finally:
             await db.close()
 
@@ -89,7 +77,7 @@ def test_owner_bot_name_survives_ensure_owner(tmp_path):
     asyncio.run(scenario())
 
 
-def test_voice_profiles_are_isolated_per_user(tmp_path):
+def test_voice_profiles_are_shared_and_assignable(tmp_path):
     async def scenario():
         settings = Settings.for_test(tmp_path)
         db = Database(settings.db_path)
@@ -101,27 +89,56 @@ def test_voice_profiles_are_isolated_per_user(tmp_path):
             second_id = int(second["id"])
 
             first_profile = await voices.create_profile(
-                db, first_id, name="甲的音色", provider="mimo",
-                mode="preset", voice_name="甲", active=True,
+                db, first_id, name="甲的声线", provider="mimo",
+                mode="preset", voice_name="甲",
             )
             second_profile = await voices.create_profile(
-                db, second_id, name="乙的音色", provider="mimo",
-                mode="preset", voice_name="乙", active=True,
+                db, second_id, name="乙的声线", provider="mimo",
+                mode="preset", voice_name="乙",
             )
 
-            active_first = await voices.get_active(db, first_id)
-            active_second = await voices.get_active(db, second_id)
-            assert active_first is not None
-            assert active_first["id"] == first_profile["id"]
-            assert active_second is not None
-            assert active_second["id"] == second_profile["id"]
+            listed = await voices.list_profiles(db)
+            assert {item["id"] for item in listed} == {
+                first_profile["id"],
+                second_profile["id"],
+            }
 
-            listed_first = await voices.list_profiles(db, first_id)
-            assert [item["id"] for item in listed_first] == [first_profile["id"]]
-
-            await voices.set_active(db, second_profile["id"])
+            await voices.assign_profile(db, first_id, first_profile["id"])
+            await voices.assign_profile(db, second_id, second_profile["id"])
             assert (await voices.get_active(db, first_id))["id"] == first_profile["id"]
             assert (await voices.get_active(db, second_id))["id"] == second_profile["id"]
+
+            await voices.assign_profile(db, first_id, second_profile["id"])
+            assert (await voices.get_active(db, first_id))["id"] == second_profile["id"]
+            assert (await voices.get_active(db, second_id))["id"] == second_profile["id"]
+
+            await voices.archive_profile(db, second_profile["id"])
+            assert (await voices.get_active(db, first_id))["id"] == first_profile["id"]
+            assert (await voices.get_active(db, second_id))["id"] == first_profile["id"]
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_last_voice_profile_can_be_deleted_without_auto_recreate(tmp_path):
+    async def scenario():
+        settings = Settings.for_test(tmp_path)
+        db = Database(settings.db_path)
+        await db.connect()
+        try:
+            profile = await voices.create_profile(
+                db,
+                0,
+                name="唯一音色",
+                provider="breeze",
+                mode="voice_id",
+                voice_uri="test-voice-id",
+            )
+            await voices.ensure_default_profile(db, settings, 0)
+            await voices.delete_profile(db, profile["id"])
+            assert await voices.list_profiles(db) == []
+            assert await voices.ensure_default_profile(db, settings, 0) is None
         finally:
             await db.close()
 

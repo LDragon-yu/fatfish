@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Raindrops · 聊天与记忆</title>
+<link rel="stylesheet" href="/static/styles.css?v=17">
+</head>
+<body>
+<div class="shell">
+  <aside class="sidebar">
+    <div class="brand">
+      <span class="brand-mark">💧</span>
+      <div>
+        <strong>Raindrops</strong>
+        <small>聊天与记忆 · 管理台</small>
+      </div>
+    </div>
+    <nav id="nav">
+      <a href="#/chat" data-page="chat">聊天</a>
+      <a href="#/overview" data-page="overview">概览</a>
+      <a href="#/users" data-page="users">用户</a>
+      <a href="#/roles" data-page="roles">角色库</a>
+      <a href="#/voices" data-page="voices">音色库</a>
+      <a href="#/knowledge" data-page="knowledge">知识库</a>
+      <a href="#/claude" data-page="claude">Claude</a>
+      <a href="#/plugins" data-page="plugins">插件</a>
+      <a href="/static/app/index.html" class="nav-external">记忆星云</a>
+    </nav>
+    <div class="sidebar-foot">
+      <span id="modelBadge" class="badge">连接中…</span>
+      <span class="hint">仅限本机访问</span>
+    </div>
+  </aside>
+
+  <main id="main">
+    <section id="page-chat" class="page">
+      <div class="chat-shell">
+        <header class="chat-head">
+          <div>
+            <h1>私聊</h1>
+            <p class="sub">WebChat 测试台 · 回复会同步转发到 QQ</p>
+          </div>
+          <div class="row">
+            <label class="user-picker">身份 <select id="chatUser"></select></label>
+            <span class="status-dot" id="chatStatus"><i></i>连接中</span>
+            <button class="btn ghost" id="stateBtn" type="button">查看状态</button>
+          </div>
+        </header>
+        <div id="chatMessages" class="messages"></div>
+        <form id="chatForm" class="composer">
+          <textarea id="chatInput" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
+          <button class="btn primary" type="submit">发送</button>
+        </form>
+      </div>
+    </section>
+
+    <section id="page-overview" class="page">
+      <header class="page-head">
+        <div>
+          <h1>概览</h1>
+          <p class="sub">服务状态、QQ / OneBot、全局默认值与最近日志</p>
+        </div>
+        <button class="btn" id="overviewRefresh" type="button">刷新</button>
+      </header>
+      <div id="overviewContent" class="stack"></div>
+    </section>
+
+    <section id="page-users" class="page">
+      <header class="page-head">
+        <div>
+          <h1>用户</h1>
+          <p class="sub">白名单用户；点击用户卡片展开配置、记忆和用量</p>
+        </div>
+        <div class="row wrap">
+          <button class="btn" id="usersRefresh" type="button">刷新</button>
+          <button class="btn primary" id="addUserBtn" type="button">添加用户</button>
+        </div>
+      </header>
+      <div id="usersContent" class="stack"></div>
+      <div id="userDetail" class="stack hidden">
+        <div class="subtabs" id="userTabs">
+          <button type="button" data-utab="config">配置</button>
+          <button type="button" data-utab="memory">记忆</button>
+          <button type="button" data-utab="usage">用量</button>
+          <button class="btn small ghost" id="userDetailClose" type="button" style="margin-left:auto">收起</button>
+        </div>
+        <div id="userConfigContent" class="stack"></div>
+        <div id="memoryContent" class="stack hidden"></div>
+        <div id="usageContent" class="stack hidden"></div>
+      </div>
+    </section>
+
+    <section id="page-roles" class="page">
+      <header class="page-head">
+        <div>
+          <h1>角色库</h1>
+          <p class="sub">角色由多个提示词模块组成；用户只分配角色，不再单独维护角色或提示词</p>
+        </div>
+        <button class="btn primary" id="roleNew" type="button">新建角色</button>
+      </header>
+      <div id="rolesContent" class="stack"></div>
+    </section>
+
+    <section id="page-roleedit" class="page">
+      <header class="page-head">
+        <div>
+          <h1 id="roleEditTitle">新建角色</h1>
+          <p class="sub">角色内容按模块拼接，可以新增模块、调整顺序；系统会自动追加工具与发消息协议</p>
+        </div>
+        <div class="row wrap">
+          <button class="btn" id="roleEditBack" type="button">返回角色库</button>
+          <button class="btn primary" id="roleEditSave" type="button">保存角色</button>
+        </div>
+      </header>
+      <div id="roleEditContent" class="stack"></div>
+    </section>
+
+    <section id="page-knowledge" class="page">
+      <header class="page-head">
+        <div>
+          <h1>知识库</h1>
+          <p class="sub">用户笔记不分类；全局知识库用标签分类和检索；网络梗也在知识库里管理</p>
+        </div>
+        <div class="row wrap" style="align-items:center;gap:10px">
+          <label class="user-picker" id="knowledgeUserPicker">用户 <select id="knowledgeUser"></select></label>
+          <button class="btn" id="knowledgeRefresh" type="button">刷新</button>
+        </div>
+      </header>
+      <div class="subtabs" id="knowledgePartitions">
+        <button type="button" data-kpart="user">用户笔记</button>
+        <button type="button" data-kpart="library">全局知识库</button>
+        <button type="button" data-kpart="memes">网络梗</button>
+        <button type="button" data-kpart="stickers">表情包</button>
+      </div>
+      <div id="knowledgeUserPanel" class="stack">
+        <div id="knowledgeContent" class="stack"></div>
+      </div>
+      <div id="knowledgeLibraryPanel" class="stack hidden">
+        <div class="row wrap" style="justify-content:space-between;align-items:flex-start;gap:10px">
+          <div>
+            <h2 style="margin:0">全局知识库</h2>
+            <p class="sync-meta">自习笔记的共享副本，用标签分类；被用户选中后可预设进该用户的知识里</p>
+          </div>
+          <div class="row wrap" style="align-items:center;gap:8px">
+            <input id="knowledgeLibrarySearch" type="text" placeholder="搜标题/摘要/标签" style="min-width:180px">
+            <button class="btn small" id="knowledgeLibrarySearchBtn" type="button">搜索</button>
+            <button class="btn small primary" id="knowledgeLibraryPreset" type="button">复制到当前用户</button>
+          </div>
+        </div>
+        <div class="subtabs" id="knowledgeLibraryTags"></div>
+        <div id="knowledgeLibraryContent" class="stack"></div>
+      </div>
+      <div id="knowledgeMemePanel" class="stack hidden">
+        <div class="row wrap" style="justify-content:space-between;align-items:flex-start;gap:10px;margin:2px 0 8px">
+          <div>
+            <h2 style="margin:0">网络梗</h2>
+            <p class="sync-meta">本地梗百科词库；修改后下一轮生效。数据在 private/plugins/memewiki/memes.db</p>
+          </div>
+          <div class="row wrap" style="align-items:center;gap:8px">
+            <input id="memeSearch" type="text" placeholder="搜标题/别名/标签" style="min-width:180px">
+            <button class="btn small" id="memeSearchBtn" type="button">搜索</button>
+            <button class="btn small" id="memeSync" type="button">同步词库</button>
+            <button class="btn primary" id="memeNew" type="button">新建词条</button>
+          </div>
+        </div>
+        <div id="memeStats" class="sync-meta"></div>
+        <div id="memeSyncBox" class="stack" style="margin:12px 0"></div>
+        <div id="memeContent" class="stack"></div>
+      </div>
+      <div id="knowledgeStickerPanel" class="stack hidden">
+        <div class="row wrap" style="justify-content:space-between;align-items:flex-start;gap:10px;margin:2px 0 8px">
+          <div>
+            <h2 style="margin:0">表情包</h2>
+            <p class="sync-meta">从聊天归档建立的图片表情库；改描述或删除后下一轮生效，原图仍留在归档里</p>
+          </div>
+          <div class="row wrap" style="align-items:center;gap:8px">
+            <input id="stickerSearch" type="text" placeholder="搜描述/标签/路径" style="min-width:180px">
+            <button class="btn small" id="stickerSearchBtn" type="button">搜索</button>
+          </div>
+        </div>
+        <div id="stickerStats" class="sync-meta"></div>
+        <div id="knowledgeStickerContent" class="stack"></div>
+      </div>
+    </section>
+
+    <section id="page-plugins" class="page">
+      <header class="page-head">
+        <div>
+          <h1>插件</h1>
+          <p class="sub">全局开关与数值默认值；单个用户的开关和数值在「用户 → 配置」里调整</p>
+        </div>
+      </header>
+      <div id="pluginsContent" class="stack"></div>
+    </section>
+
+    <section id="page-claude" class="page">
+      <header class="page-head">
+        <div>
+          <h1>Claude 桥</h1>
+          <p class="sub">doki 提交的研究、学习和动作任务；动作任务批准后才会交给本地 Claude Code worker</p>
+        </div>
+        <div class="row wrap">
+          <button class="btn" id="claudeRefresh" type="button">刷新</button>
+        </div>
+      </header>
+      <div id="claudeStatus" class="card"></div>
+      <div id="claudeContent" class="stack"></div>
+    </section>
+
+    <section id="page-voices" class="page">
+      <header class="page-head">
+        <div>
+          <h1>音色库</h1>
+          <p class="sub">管理员维护共享音色库；在「用户 → 配置」里分配给用户</p>
+        </div>
+        <div class="row wrap">
+          <button class="btn" id="voiceGoUsers" type="button">去用户配置</button>
+          <button class="btn primary" id="voiceNew" type="button">新建音色</button>
+        </div>
+      </header>
+      <div id="voicesContent" class="stack"></div>
+    </section>
+  </main>
+</div>
+
+<div id="toast" class="toast"></div>
+<div id="modal" class="modal hidden">
+  <div class="modal-box">
+    <button class="modal-close" id="modalClose" type="button">×</button>
+    <div id="modalBody"></div>
+  </div>
+</div>
+<script type="module" src="/static/app.js?v=20"></script>
+</body>
+</html>

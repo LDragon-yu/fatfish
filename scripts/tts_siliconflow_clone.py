@@ -264,7 +264,7 @@ def main() -> int:
         help="auto=先 references 再 upload；references=零样本；upload=自定义音色",
     )
     parser.add_argument("--voice-uri", help="已有 SiliconFlow 自定义音色 URI（跳过上传）")
-    parser.add_argument("--name", default=f"fatfish-{int(time.time())}", help="自定义音色名")
+    parser.add_argument("--name", default=f"raindrops-{int(time.time())}", help="自定义音色名")
     parser.add_argument("--model", default=os.getenv("SILICONFLOW_TTS_MODEL", DEFAULT_MODEL))
     parser.add_argument("--format", default="wav", choices=["wav", "mp3"])
     parser.add_argument("--sample-rate", type=int, default=24000)

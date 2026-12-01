@@ -3,10 +3,10 @@ from __future__ import annotations
 import asyncio
 import time
 
-from fatfish import users
-from fatfish.config import Settings
-from fatfish.context import ContextBuilder
-from fatfish.db import Database
+from raindrops import users
+from raindrops.config import Settings
+from raindrops.context import ContextBuilder
+from raindrops.db import Database
 
 
 def test_context_contains_blocks_and_memory(tmp_path):
@@ -44,7 +44,7 @@ def test_context_contains_blocks_and_memory(tmp_path):
             system = messages[0]["content"]
 
             assert "[关系]" in system
-            assert "[关于他]" in system
+            assert "[关于对方]" in system
             assert "喜欢语音" in system
             assert "[长期记忆]" in system
             assert "[未完成话题]" in system
@@ -57,6 +57,33 @@ def test_context_contains_blocks_and_memory(tmp_path):
                 if m["role"] == "user"
                 and "我有点担心面试" in str(m["content"])
             ) == 1
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_context_injects_relationship_notes_and_core_facts(tmp_path):
+    async def scenario():
+        settings = Settings.for_test(tmp_path)
+        db = Database(settings.db_path)
+        await db.connect()
+        try:
+            user = await users.create_user(db, "10001")
+            user_id = int(user["id"])
+            await db.set_state(user_id, "relationship_notes", "最近聊得比较近，他常熬夜。")
+            await db.add_fact(user_id, "fact", "你在南京读书。", importance=5)
+            await db.add_fact(
+                user_id, "event", "2026-11-20 · 他：去看了演唱会", importance=3
+            )
+
+            builder = ContextBuilder(db, settings)
+            messages = await builder.build(user_id, "user", user_text="今天干嘛")
+            system = messages[0]["content"]
+            assert "[关系近况]" in system
+            assert "最近聊得比较近" in system
+            assert "你在南京读书" in system
+            assert "去看了演唱会" in system
         finally:
             await db.close()
 
@@ -79,7 +106,7 @@ def test_proactive_context_has_cue_and_no_duplicate_user(tmp_path):
             messages = await builder.build(user_id, "proactive", thought=thought)
             assert messages[-1]["role"] == "user"
             assert "系统触发" in messages[-1]["content"]
-            assert "不是他发来的消息" in messages[-1]["content"]
+            assert "不是对方发来的消息" in messages[-1]["content"]
             assert "面试" in messages[-1]["content"]
         finally:
             await db.close()
@@ -137,3 +164,111 @@ def test_context_attaches_images_and_video_frames(tmp_path):
             await db.close()
 
     asyncio.run(scenario())
+
+
+def test_autonomy_thought_uses_autonomy_cue(tmp_path):
+    from raindrops import prompts
+
+    settings = Settings.for_test(tmp_path)
+    cue = prompts.proactive_cue(
+        settings,
+        "2026-11-27 09:00 上午",
+        {"topic": "自主时间", "reason": "自主时间：做点自己的事"},
+        custom=False,
+    )
+    assert "自主时间" in cue
+    assert "不要默认发消息" in cue
+    assert "画画" in cue
+    normal = prompts.proactive_cue(
+        settings,
+        "2026-11-27 09:00 上午",
+        {"topic": "面试", "reason": "问问他面试"},
+        custom=False,
+    )
+    assert "想看看要不要主动找对方" in normal
+
+
+def test_context_injects_address_prompt(tmp_path):
+    async def scenario():
+        settings = Settings.for_test(tmp_path)
+        db = Database(settings.db_path)
+        await db.connect()
+        try:
+            user = await users.create_user(db, "10001")
+            user_id = int(user["id"])
+            await db.set_state(
+                user_id,
+                "address_prompt",
+                "你是 Doki；对方叫余长龙。记忆里统一用“我/对方”。",
+            )
+            await db.set_state(
+                user_id,
+                "boundary_prompt",
+                "对方说各自忙时，不要每条都回，也不要反复检查。",
+            )
+            builder = ContextBuilder(db, settings)
+            messages = await builder.build(
+                user_id,
+                "proactive",
+                thought={"topic": "自主时间", "reason": "自主时间：做点自己的事"},
+            )
+            system = str(messages[0]["content"])
+            assert "[称呼]" in system
+            assert "你是 Doki" in system
+            assert "[关于对方]" in system
+            assert "[相处边界]" in system
+            assert "不要每条都回" in system
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_context_injects_capability_map(tmp_path):
+    from types import SimpleNamespace
+
+    from raindrops.capabilities import render_capability_block
+
+    class FakePlugins:
+        async def is_enabled_for(self, user_id, plugin_id):
+            return True
+
+        def get(self, plugin_id):
+            return SimpleNamespace(available=True)
+
+        async def context_blocks(self, **kwargs):
+            return []
+
+    async def scenario():
+        settings = Settings.for_test(tmp_path)
+        db = Database(settings.db_path)
+        await db.connect()
+        try:
+            user = await users.create_user(db, "10001")
+            user_id = int(user["id"])
+            builder = ContextBuilder(db, settings)
+            builder.plugins = FakePlugins()
+            messages = await builder.build(
+                user_id,
+                "proactive",
+                thought={"topic": "自主时间", "reason": "自主时间：想读论文"},
+            )
+            system = str(messages[0]["content"])
+            assert "[能做的事]" in system
+            assert "web_search" in system
+            assert "web_fetch" in system
+            assert "ask_claude" in system
+            assert "不要因为" in system
+        finally:
+            await db.close()
+
+    asyncio.run(scenario())
+
+
+def test_time_hint_is_general():
+    from raindrops.context import _time_hint
+
+    text = _time_hint(12)
+    assert "真实时间" in text
+    assert "不要凭聊天内容" in text
+    assert "午饭" not in text

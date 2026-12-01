@@ -2,8 +2,16 @@ from __future__ import annotations
 
 import asyncio
 
-from fatfish.media import clean_description, describe_image, describe_video
-from fatfish.models import LLMResponse
+from raindrops.media import (
+    OCR_MAX_CHARS,
+    clean_description,
+    clean_ocr_text,
+    describe_image,
+    describe_video,
+    extract_image_text,
+    ocr_has_text,
+)
+from raindrops.models import LLMResponse
 
 
 class FakeLLM:
@@ -52,5 +60,35 @@ def test_describe_video_uses_frames_and_transcript(tmp_path):
         image_parts = [part for part in content if part["type"] == "image_url"]
         assert len(image_parts) == 6
         assert "音轨转写：大家好" in content[0]["text"]
+
+    asyncio.run(scenario())
+
+
+def test_clean_ocr_text_keeps_full_text():
+    raw = "[图片文字]左：你今天几点下班\n右：六点吧\n左：那我等你"
+    assert clean_ocr_text(raw) == "左：你今天几点下班\n右：六点吧\n左：那我等你"
+    assert len(clean_ocr_text("字" * 5000)) == OCR_MAX_CHARS
+    assert clean_ocr_text(None) == ""
+
+
+def test_ocr_has_text():
+    assert ocr_has_text("左：你好\n右：在的") is True
+    assert ocr_has_text("无文字") is False
+    assert ocr_has_text("（无文字）") is False
+    assert ocr_has_text("") is False
+
+
+def test_extract_image_text_sends_ocr_prompt(tmp_path):
+    async def scenario():
+        image = tmp_path / "chat.jpg"
+        image.write_bytes(b"fake-jpeg")
+        transcript = "左：你连着三条没听清\n右：是我说话不清楚还是你故意"
+        llm = FakeLLM(transcript)
+        text = await extract_image_text(llm, image)
+        assert text == transcript
+        content = llm.calls[0][0]["content"]
+        assert "逐字提取" in content[0]["text"]
+        assert content[1]["type"] == "image_url"
+        assert content[1]["image_url"]["url"].startswith("data:image/jpeg;base64,")
 
     asyncio.run(scenario())

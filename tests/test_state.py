@@ -3,9 +3,9 @@ from __future__ import annotations
 import asyncio
 import time
 
-from fatfish import state, users
-from fatfish.config import Settings
-from fatfish.db import Database
+from raindrops import state, users
+from raindrops.config import Settings
+from raindrops.db import Database
 
 
 def test_decay_moves_toward_baseline(tmp_path):

@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-DEFAULT_DB = ROOT / "private" / "fatfish.db"
+DEFAULT_DB = ROOT / "private" / "raindrops.db"
 
 if hasattr(sys.stdout, "reconfigure"):
     sys.stdout.reconfigure(encoding="utf-8", errors="replace")
@@ -72,6 +72,14 @@ def main() -> int:
         if row["role"] == "user" and row["text"]
     ]
     timestamps = [float(row["ts"]) for row in rows if row["ts"] is not None]
+    has_evidence = conn.execute(
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND name='memory_evidence'"
+    ).fetchone()
+    if has_evidence:
+        conn.execute(
+            f"DELETE FROM memory_evidence WHERE message_id IN ({placeholders})",
+            ids,
+        )
     conn.execute(f"DELETE FROM messages WHERE id IN ({placeholders})", ids)
     deleted_decisions = 0
     if timestamps:

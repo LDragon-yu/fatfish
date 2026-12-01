@@ -4,11 +4,13 @@
 日期：2026-11-24
 目标：一个 QQ 机器人账号，同时服务多个私聊用户；每个用户有独立的角色、提示词、音色、关系状态、记忆与聊天数据；不做群聊。
 
-> M2 实施说明：提示词按用户存放于 `private/users/<id>/prompts/`，owner 原有提示词已迁移到
-> `private/users/1/prompts/`；`users.bot_name` 支持每用户角色名；`voice_profiles` 按 user_id
-> 隔离，运行时按用户缓存 TTS；管理台「提示词」「语音工作室」可切换用户，聊天页显示当前角色名。
-> API key、聊天/视觉/ASR 模型与媒体目录仍全局共用；音色参考文件仍存放在共享的
-> `private/voice/profiles/`（档案本身按用户隔离）。
+> 历史说明：M2 曾把提示词按用户存放于 `private/users/<id>/prompts/`；现在提示词只属于角色模块，旧目录仅保留归档。owner 原有提示词已迁移到
+> `private/users/1/prompts/`；`users.bot_name` 支持每用户角色名；运行时按用户缓存 TTS。
+>
+> 2026-11-25 更新：新增「用户」页（配置/记忆/用量）、角色库、音色库、知识库和用户级插件开关/数值；
+> 角色由 `role_modules` 模块组成并分配给用户，提示词跟着角色走，用户不能再单独覆盖角色/提示词；
+> `voice_profiles` 改为共享音色库，`users.voice_profile_id` 记录分配；每个插件可按用户启停。
+> 详见 [用户隔离配置](user-configuration.md)。全局默认值仍在概览/插件页维护；每个用户可用自己的 OpenAI 兼容 API、生成参数、拆分和媒体限制，并有独立 token 用量。
 
 ---
 
@@ -190,7 +192,7 @@ async def handle_proactive(
 
 - 函数签名统一加 `user_id`；
 - `ensure_ready(db, user_id)` 为每个用户初始化；
-- 新用户初始关系值：兴趣 80、亲密 30、信任 50、熟悉 35、依赖 15（与当前茉莉一致）；
+- 新用户初始关系值：兴趣 80、亲密 30、信任 50、熟悉 35、依赖 15（与当前默认角色一致）；
 - `DEFAULT_BEHAVIOR` 每个用户一份。
 
 ### 4.4 Scheduler
@@ -264,8 +266,8 @@ async def handle_proactive(
 
 ## 7. 迁移方案
 
-1. **备份**：复制 `private/fatfish.db` 到 `private/backup/pre-multiuser-<时间>.db`；备份 `private/prompts`、`voice`、`media`；
-2. 创建 `users`，插入 owner（现有 OWNER_QQ，bot_name=茉莉，status=active）；
+1. **备份**：复制 `private/raindrops.db` 到 `private/backup/pre-multiuser-<时间>.db`；备份 `private/prompts`、`voice`、`media`；
+2. 创建 `users`，插入 owner（现有 OWNER_QQ，bot_name=默认角色，status=active）；
 3. 重建带 `(user_id)` 主键/唯一约束的表（state、stats、tags、topics、messages、voice_profiles），其余表 `ALTER TABLE ADD COLUMN user_id DEFAULT 1`；
 4. 所有现有行 `user_id=1`；
 5. 把 `private/prompts`、`private/voice`、`private/media` 移到 `private/users/1/`；
@@ -287,7 +289,7 @@ async def handle_proactive(
 - OneBot 多用户路由、白名单；
 - 管理台「用户」列表与批准/禁用；
 - WebChat 用户选择；
-- 所有用户暂时共用茉莉人设与音色；
+- 所有用户暂时共用默认角色人设与音色；
 - 测试：双用户隔离、路由、调度、迁移。
 
 ### M2：每用户独立角色与音色（已实施）
@@ -321,7 +323,7 @@ async def handle_proactive(
 
 ## 10. 开放问题
 
-1. 新用户默认角色：通用模板，还是复制一份茉莉？
+1. 新用户默认角色：通用模板，还是复制一份默认角色？
 2. 陌生人首次私聊：直接忽略，还是创建 pending 并在管理台提示？
 3. 音色：所有用户共用作者本人克隆音，还是允许每用户独立音色（涉及同意与隐私）？
 4. 是否在 M1 就加管理员密码？（多用户私聊数据都在一个后台，建议加）
@@ -333,4 +335,4 @@ async def handle_proactive(
 
 ## 11. 推荐路径
 
-先做 **M1**：多用户隔离、路由、白名单、后台用户管理，角色仍共用茉莉。验证无串数据后，再做 **M2** 的每人独立角色与音色。M1 是风险最高但收益最大的地基；M2 主要是配置层与 UI。
+先做 **M1**：多用户隔离、路由、白名单、后台用户管理，角色仍共用默认角色。验证无串数据后，再做 **M2** 的每人独立角色与音色。M1 是风险最高但收益最大的地基；M2 主要是配置层与 UI。

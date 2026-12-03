@@ -3,204 +3,202 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Raindrops · 聊天与记忆</title>
-<link rel="stylesheet" href="/static/styles.css?v=17">
+<title>Raindrops · 陪伴、日程与记忆管理台</title>
+<link rel="stylesheet" href="/static/css/tokens.css?v=1">
+<link rel="stylesheet" href="/static/css/layout.css?v=1">
+<link rel="stylesheet" href="/static/css/components.css?v=1">
+<link rel="stylesheet" href="/static/css/pages.css?v=2">
 </head>
 <body>
 <div class="shell">
-  <aside class="sidebar">
+  <aside class="sidebar" id="sidebar">
     <div class="brand">
       <span class="brand-mark">💧</span>
       <div>
         <strong>Raindrops</strong>
-        <small>聊天与记忆 · 管理台</small>
+        <small>私聊 · 日程 · 长期记忆</small>
       </div>
     </div>
-    <nav id="nav">
-      <a href="#/chat" data-page="chat">聊天</a>
-      <a href="#/overview" data-page="overview">概览</a>
-      <a href="#/users" data-page="users">用户</a>
-      <a href="#/roles" data-page="roles">角色库</a>
-      <a href="#/voices" data-page="voices">音色库</a>
-      <a href="#/knowledge" data-page="knowledge">知识库</a>
-      <a href="#/claude" data-page="claude">Claude</a>
-      <a href="#/plugins" data-page="plugins">插件</a>
-      <a href="/static/app/index.html" class="nav-external">记忆星云</a>
+
+    <div class="global-user-box">
+      <label class="global-user-label" for="globalUserSelect">当前观察对象</label>
+      <select id="globalUserSelect" class="global-user-select"></select>
+      <div class="global-user-live" id="globalUserLive">
+        <span class="live-dot"></span>
+        <span class="live-text">读取实时状态…</span>
+      </div>
+    </div>
+
+    <nav id="nav" class="nav-groups">
+      <div class="nav-group">
+        <div class="nav-group-title">日常陪伴</div>
+        <a href="#/chat" data-page="chat"><span class="nav-ico">💬</span>私聊工作台</a>
+        <a href="#/life" data-page="life"><span class="nav-ico">📅</span>今日状态与日程</a>
+        <a href="#/mind" data-page="mind"><span class="nav-ico">🧠</span>人格与记忆</a>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">角色与资产</div>
+        <a href="#/roles" data-page="roles"><span class="nav-ico">🎭</span>角色与生活档案</a>
+        <a href="#/knowledge" data-page="knowledge"><span class="nav-ico">📚</span>知识与资料库</a>
+        <a href="#/voices" data-page="voices"><span class="nav-ico">🎙️</span>音色库</a>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">智能协同</div>
+        <a href="#/claude" data-page="claude"><span class="nav-ico">🤖</span>Agent 任务</a>
+        <a href="/static/app/index.html" class="nav-external" target="_blank" rel="noopener"><span class="nav-ico">✨</span>3D 记忆星云 ↗</a>
+      </div>
+
+      <div class="nav-group">
+        <div class="nav-group-title">系统运维</div>
+        <a href="#/users" data-page="users"><span class="nav-ico">👥</span>用户与权限</a>
+        <a href="#/plugins" data-page="plugins"><span class="nav-ico">🧩</span>插件中心</a>
+        <a href="#/system" data-page="system"><span class="nav-ico">⚙️</span>服务与设置</a>
+      </div>
     </nav>
+
     <div class="sidebar-foot">
-      <span id="modelBadge" class="badge">连接中…</span>
-      <span class="hint">仅限本机访问</span>
+      <div class="foot-badges">
+        <span id="modelBadge" class="badge">连接中…</span>
+        <span id="onebotBadge" class="badge">QQ —</span>
+      </div>
+      <span class="hint">仅限本机 127.0.0.1 访问</span>
     </div>
   </aside>
 
   <main id="main">
-    <section id="page-chat" class="page">
-      <div class="chat-shell">
-        <header class="chat-head">
-          <div>
-            <h1>私聊</h1>
-            <p class="sub">WebChat 测试台 · 回复会同步转发到 QQ</p>
+    <!-- 1. 私聊工作台（双栏：左聊右察） -->
+    <section id="page-chat" class="page page-wide">
+      <div class="chat-workspace" id="chatWorkspace">
+        <div class="chat-shell">
+          <header class="chat-head">
+            <div>
+              <h1 id="chatHeading">私聊工作台</h1>
+              <p class="sub">WebChat 测试台 · 回复会同步转发到 QQ</p>
+            </div>
+            <div class="row wrap">
+              <span class="status-dot" id="chatStatus"><i></i>连接中</span>
+              <button class="btn small ghost" id="chatToggleInspector" type="button">收起侧栏</button>
+              <button class="btn small ghost" id="chatRawStateBtn" type="button">原始 JSON</button>
+            </div>
+          </header>
+          <div id="chatMessages" class="messages"></div>
+          <form id="chatForm" class="composer">
+            <textarea id="chatInput" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
+            <button class="btn primary" type="submit">发送</button>
+          </form>
+        </div>
+
+        <aside class="chat-inspector" id="chatInspector">
+          <div class="inspector-head">
+            <strong>此刻状态与注意力</strong>
+            <button class="btn tiny ghost" id="inspectorRefresh" type="button">刷新</button>
           </div>
-          <div class="row">
-            <label class="user-picker">身份 <select id="chatUser"></select></label>
-            <span class="status-dot" id="chatStatus"><i></i>连接中</span>
-            <button class="btn ghost" id="stateBtn" type="button">查看状态</button>
+          <div id="chatInspectorBody" class="stack-sm">
+            <p class="hint">加载实时状态…</p>
           </div>
-        </header>
-        <div id="chatMessages" class="messages"></div>
-        <form id="chatForm" class="composer">
-          <textarea id="chatInput" rows="1" placeholder="说点什么…（Enter 发送，Shift+Enter 换行）"></textarea>
-          <button class="btn primary" type="submit">发送</button>
-        </form>
+        </aside>
       </div>
     </section>
 
-    <section id="page-overview" class="page">
+    <!-- 2. 今日状态与日程 -->
+    <section id="page-life" class="page">
       <header class="page-head">
         <div>
-          <h1>概览</h1>
-          <p class="sub">服务状态、QQ / OneBot、全局默认值与最近日志</p>
-        </div>
-        <button class="btn" id="overviewRefresh" type="button">刷新</button>
-      </header>
-      <div id="overviewContent" class="stack"></div>
-    </section>
-
-    <section id="page-users" class="page">
-      <header class="page-head">
-        <div>
-          <h1>用户</h1>
-          <p class="sub">白名单用户；点击用户卡片展开配置、记忆和用量</p>
+          <h1>今日状态与日程</h1>
+          <p class="sub">单一事实源：当前真实位置/活动、情绪驱动注意力、拟真随机作息、今日时间轴与客观足迹</p>
         </div>
         <div class="row wrap">
-          <button class="btn" id="usersRefresh" type="button">刷新</button>
-          <button class="btn primary" id="addUserBtn" type="button">添加用户</button>
+          <button class="btn" id="lifeRefresh" type="button">刷新</button>
+          <button class="btn" id="lifeRegenRule" type="button">重排今日日程</button>
+          <button class="btn primary" id="lifeOverrideBtn" type="button">切换此刻状态</button>
         </div>
       </header>
-      <div id="usersContent" class="stack"></div>
-      <div id="userDetail" class="stack hidden">
-        <div class="subtabs" id="userTabs">
-          <button type="button" data-utab="config">配置</button>
-          <button type="button" data-utab="memory">记忆</button>
-          <button type="button" data-utab="usage">用量</button>
-          <button class="btn small ghost" id="userDetailClose" type="button" style="margin-left:auto">收起</button>
-        </div>
-        <div id="userConfigContent" class="stack"></div>
-        <div id="memoryContent" class="stack hidden"></div>
-        <div id="usageContent" class="stack hidden"></div>
-      </div>
+      <div id="lifeContent" class="stack"></div>
     </section>
 
+    <!-- 3. 人格与记忆 -->
+    <section id="page-mind" class="page">
+      <header class="page-head">
+        <div>
+          <h1>人格与记忆</h1>
+          <p class="sub">针对当前观察对象查看与微调人格十轴、心情、行为账本、长期记忆、待触发念头与聊天记录</p>
+        </div>
+        <div class="row wrap">
+          <a class="btn" href="/static/app/index.html" target="_blank" rel="noopener">打开 3D 记忆星云 ↗</a>
+          <button class="btn" id="mindRefresh" type="button">刷新</button>
+        </div>
+      </header>
+      <div class="subtabs" id="mindTabs">
+        <button type="button" data-mindtab="character" class="active">人格与心情</button>
+        <button type="button" data-mindtab="ledger">行为账本与决策</button>
+        <button type="button" data-mindtab="memory">关系与长期记忆</button>
+        <button type="button" data-mindtab="thoughts">待触发念头</button>
+        <button type="button" data-mindtab="messages">聊天记录</button>
+      </div>
+      <div id="mindContent" class="stack"></div>
+    </section>
+
+    <!-- 4. 角色与生活档案 -->
     <section id="page-roles" class="page">
       <header class="page-head">
         <div>
-          <h1>角色库</h1>
-          <p class="sub">角色由多个提示词模块组成；用户只分配角色，不再单独维护角色或提示词</p>
+          <h1 id="rolesPageTitle">角色与生活档案</h1>
+          <p class="sub" id="rolesPageSub">维护角色提示词模块、真实校园/食堂/建筑档案与固定周课表，并处理关系复盘建议</p>
         </div>
-        <button class="btn primary" id="roleNew" type="button">新建角色</button>
+        <div class="row wrap" id="rolesPageActions">
+          <button class="btn primary" id="roleNewBtn" type="button">新建角色</button>
+        </div>
       </header>
       <div id="rolesContent" class="stack"></div>
     </section>
 
-    <section id="page-roleedit" class="page">
-      <header class="page-head">
-        <div>
-          <h1 id="roleEditTitle">新建角色</h1>
-          <p class="sub">角色内容按模块拼接，可以新增模块、调整顺序；系统会自动追加工具与发消息协议</p>
-        </div>
-        <div class="row wrap">
-          <button class="btn" id="roleEditBack" type="button">返回角色库</button>
-          <button class="btn primary" id="roleEditSave" type="button">保存角色</button>
-        </div>
-      </header>
-      <div id="roleEditContent" class="stack"></div>
-    </section>
-
+    <!-- 5. 知识与资料库 -->
     <section id="page-knowledge" class="page">
       <header class="page-head">
         <div>
-          <h1>知识库</h1>
-          <p class="sub">用户笔记不分类；全局知识库用标签分类和检索；网络梗也在知识库里管理</p>
+          <h1>知识与资料库</h1>
+          <p class="sub">用户自习笔记、共享全局知识库（标签筛选与预设）、本地梗百科词库与图片表情库</p>
         </div>
-        <div class="row wrap" style="align-items:center;gap:10px">
-          <label class="user-picker" id="knowledgeUserPicker">用户 <select id="knowledgeUser"></select></label>
+        <div class="row wrap">
           <button class="btn" id="knowledgeRefresh" type="button">刷新</button>
         </div>
       </header>
-      <div class="subtabs" id="knowledgePartitions">
-        <button type="button" data-kpart="user">用户笔记</button>
-        <button type="button" data-kpart="library">全局知识库</button>
-        <button type="button" data-kpart="memes">网络梗</button>
-        <button type="button" data-kpart="stickers">表情包</button>
+      <div class="subtabs" id="knowledgeTabs">
+        <button type="button" data-ktab="user" class="active">当前用户笔记</button>
+        <button type="button" data-ktab="library">全局知识库</button>
+        <button type="button" data-ktab="memes">网络梗词库</button>
+        <button type="button" data-ktab="stickers">图片表情库</button>
       </div>
-      <div id="knowledgeUserPanel" class="stack">
-        <div id="knowledgeContent" class="stack"></div>
-      </div>
-      <div id="knowledgeLibraryPanel" class="stack hidden">
-        <div class="row wrap" style="justify-content:space-between;align-items:flex-start;gap:10px">
-          <div>
-            <h2 style="margin:0">全局知识库</h2>
-            <p class="sync-meta">自习笔记的共享副本，用标签分类；被用户选中后可预设进该用户的知识里</p>
-          </div>
-          <div class="row wrap" style="align-items:center;gap:8px">
-            <input id="knowledgeLibrarySearch" type="text" placeholder="搜标题/摘要/标签" style="min-width:180px">
-            <button class="btn small" id="knowledgeLibrarySearchBtn" type="button">搜索</button>
-            <button class="btn small primary" id="knowledgeLibraryPreset" type="button">复制到当前用户</button>
-          </div>
-        </div>
-        <div class="subtabs" id="knowledgeLibraryTags"></div>
-        <div id="knowledgeLibraryContent" class="stack"></div>
-      </div>
-      <div id="knowledgeMemePanel" class="stack hidden">
-        <div class="row wrap" style="justify-content:space-between;align-items:flex-start;gap:10px;margin:2px 0 8px">
-          <div>
-            <h2 style="margin:0">网络梗</h2>
-            <p class="sync-meta">本地梗百科词库；修改后下一轮生效。数据在 private/plugins/memewiki/memes.db</p>
-          </div>
-          <div class="row wrap" style="align-items:center;gap:8px">
-            <input id="memeSearch" type="text" placeholder="搜标题/别名/标签" style="min-width:180px">
-            <button class="btn small" id="memeSearchBtn" type="button">搜索</button>
-            <button class="btn small" id="memeSync" type="button">同步词库</button>
-            <button class="btn primary" id="memeNew" type="button">新建词条</button>
-          </div>
-        </div>
-        <div id="memeStats" class="sync-meta"></div>
-        <div id="memeSyncBox" class="stack" style="margin:12px 0"></div>
-        <div id="memeContent" class="stack"></div>
-      </div>
-      <div id="knowledgeStickerPanel" class="stack hidden">
-        <div class="row wrap" style="justify-content:space-between;align-items:flex-start;gap:10px;margin:2px 0 8px">
-          <div>
-            <h2 style="margin:0">表情包</h2>
-            <p class="sync-meta">从聊天归档建立的图片表情库；改描述或删除后下一轮生效，原图仍留在归档里</p>
-          </div>
-          <div class="row wrap" style="align-items:center;gap:8px">
-            <input id="stickerSearch" type="text" placeholder="搜描述/标签/路径" style="min-width:180px">
-            <button class="btn small" id="stickerSearchBtn" type="button">搜索</button>
-          </div>
-        </div>
-        <div id="stickerStats" class="sync-meta"></div>
-        <div id="knowledgeStickerContent" class="stack"></div>
-      </div>
+      <div id="knowledgeContent" class="stack"></div>
     </section>
 
-    <section id="page-plugins" class="page">
+    <!-- 6. 音色库 -->
+    <section id="page-voices" class="page">
       <header class="page-head">
         <div>
-          <h1>插件</h1>
-          <p class="sub">全局开关与数值默认值；单个用户的开关和数值在「用户 → 配置」里调整</p>
+          <h1>音色库</h1>
+          <p class="sub">共享克隆与预设音色管理；在「用户与权限」中按用户分配</p>
+        </div>
+        <div class="row wrap">
+          <button class="btn" id="voiceGoUsers" type="button">去分配用户</button>
+          <button class="btn primary" id="voiceNew" type="button">新建音色</button>
         </div>
       </header>
-      <div id="pluginsContent" class="stack"></div>
+      <div id="voicesContent" class="stack"></div>
     </section>
 
+    <!-- 7. 本地 Agent 任务桥 -->
     <section id="page-claude" class="page">
       <header class="page-head">
         <div>
-          <h1>Claude 桥</h1>
-          <p class="sub">doki 提交的研究、学习和动作任务；动作任务批准后才会交给本地 Claude Code worker</p>
+          <h1>本地 Agent 任务桥</h1>
+          <p class="sub">通用本地 Agent 执行状态（支持 Claude / Codex / Gemini / OpenCode / 内置联网 / 自定义命令）与任务队列审批</p>
         </div>
         <div class="row wrap">
+          <a class="btn" href="#/plugins">切换 Agent / 配置</a>
+          <button class="btn" id="claudeRunNow" type="button">立即检查队列</button>
           <button class="btn" id="claudeRefresh" type="button">刷新</button>
         </div>
       </header>
@@ -208,18 +206,54 @@
       <div id="claudeContent" class="stack"></div>
     </section>
 
-    <section id="page-voices" class="page">
+    <!-- 8. 用户与权限 -->
+    <section id="page-users" class="page">
       <header class="page-head">
         <div>
-          <h1>音色库</h1>
-          <p class="sub">管理员维护共享音色库；在「用户 → 配置」里分配给用户</p>
+          <h1>用户与权限</h1>
+          <p class="sub">白名单私聊审批、角色/音色分配、用户级功能开关、独立模型 API 与 Owner 全员公告</p>
         </div>
         <div class="row wrap">
-          <button class="btn" id="voiceGoUsers" type="button">去用户配置</button>
-          <button class="btn primary" id="voiceNew" type="button">新建音色</button>
+          <button class="btn" id="usersRefresh" type="button">刷新</button>
+          <button class="btn" id="broadcastBtn" type="button">📢 发送公告</button>
+          <button class="btn primary" id="addUserBtn" type="button">添加用户</button>
         </div>
       </header>
-      <div id="voicesContent" class="stack"></div>
+      <div class="subtabs" id="usersTabs">
+        <button type="button" data-utab="users" class="active">用户管理</button>
+        <button type="button" data-utab="announcements">Owner 公告</button>
+      </div>
+      <div id="usersContent" class="stack"></div>
+    </section>
+
+    <!-- 9. 插件中心 -->
+    <section id="page-plugins" class="page">
+      <header class="page-head">
+        <div>
+          <h1>插件中心</h1>
+          <p class="sub">全局功能启停、默认参数配置与即时运行；单个用户覆盖开关在「用户与权限」里调整</p>
+        </div>
+        <button class="btn" id="pluginsRefresh" type="button">刷新</button>
+      </header>
+      <div id="pluginsContent" class="stack"></div>
+    </section>
+
+    <!-- 10. 服务与设置 -->
+    <section id="page-system" class="page">
+      <header class="page-head">
+        <div>
+          <h1>服务与设置</h1>
+          <p class="sub">服务健康、OneBot 连接状态、全局 Token 用量、全局默认配置与运行日志</p>
+        </div>
+        <button class="btn" id="systemRefresh" type="button">刷新</button>
+      </header>
+      <div class="subtabs" id="systemTabs">
+        <button type="button" data-systab="status" class="active">运行状态</button>
+        <button type="button" data-systab="usage">全局 Token 用量</button>
+        <button type="button" data-systab="settings">全局默认配置</button>
+        <button type="button" data-systab="logs">运行日志</button>
+      </div>
+      <div id="systemContent" class="stack"></div>
     </section>
   </main>
 </div>
@@ -227,10 +261,11 @@
 <div id="toast" class="toast"></div>
 <div id="modal" class="modal hidden">
   <div class="modal-box">
-    <button class="modal-close" id="modalClose" type="button">×</button>
+    <button class="modal-close" id="modalClose" type="button" aria-label="关闭">×</button>
     <div id="modalBody"></div>
   </div>
 </div>
-<script type="module" src="/static/app.js?v=20"></script>
+
+<script type="module" src="/static/js/main.js?v=1"></script>
 </body>
 </html>

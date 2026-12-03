@@ -304,6 +304,7 @@ class PluginRegistry:
         query: str = "",
         user_text: str | None = None,
         now: float = 0.0,
+        trigger: str = "user",
     ) -> PluginContext:
         settings = self.settings
         llm = self.llm
@@ -322,6 +323,7 @@ class PluginRegistry:
             now=now,
             values=values,
             registry=self,
+            trigger=trigger,
         )
 
     def _context(
@@ -352,6 +354,7 @@ class PluginRegistry:
         query: str,
         user_text: str | None,
         now: float,
+        trigger: str = "user",
     ) -> list[str]:
         blocks: list[str] = []
         overrides = await self._user_overrides(int(user_id))
@@ -364,6 +367,7 @@ class PluginRegistry:
                 query=query,
                 user_text=user_text,
                 now=now,
+                trigger=trigger,
             )
             try:
                 blocks.extend(await plugin.context_blocks(ctx))

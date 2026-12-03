@@ -473,6 +473,155 @@ CREATE TABLE IF NOT EXISTS voice_profiles (
     updated_at REAL NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_voice_user_active ON voice_profiles(user_id, active, archived);
+
+CREATE TABLE IF NOT EXISTS role_life_profiles (
+    role_id INTEGER PRIMARY KEY,
+    school_name TEXT NOT NULL DEFAULT '',
+    campus TEXT NOT NULL DEFAULT '',
+    college TEXT NOT NULL DEFAULT '',
+    major_grade TEXT NOT NULL DEFAULT '',
+    dorm_name TEXT NOT NULL DEFAULT '',
+    lab_name TEXT NOT NULL DEFAULT '',
+    city TEXT NOT NULL DEFAULT '',
+    sleep_profile TEXT NOT NULL DEFAULT '{}',
+    habits_summary TEXT NOT NULL DEFAULT '',
+    updated_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS role_life_places (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id INTEGER NOT NULL,
+    category TEXT NOT NULL DEFAULT 'canteen',
+    name TEXT NOT NULL,
+    short_name TEXT NOT NULL DEFAULT '',
+    location_hint TEXT NOT NULL DEFAULT '',
+    open_hours TEXT NOT NULL DEFAULT '',
+    items TEXT NOT NULL DEFAULT '[]',
+    tags TEXT NOT NULL DEFAULT '',
+    notes TEXT NOT NULL DEFAULT '',
+    active INTEGER NOT NULL DEFAULT 1,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_role_life_places_role
+    ON role_life_places(role_id, category, active);
+
+CREATE TABLE IF NOT EXISTS role_life_courses (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    role_id INTEGER NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'course',
+    name TEXT NOT NULL,
+    weekday INTEGER NOT NULL DEFAULT 0,
+    start_time TEXT NOT NULL DEFAULT '09:50',
+    end_time TEXT NOT NULL DEFAULT '11:25',
+    location TEXT NOT NULL DEFAULT '',
+    teacher_or_note TEXT NOT NULL DEFAULT '',
+    importance INTEGER NOT NULL DEFAULT 3,
+    interruptibility TEXT NOT NULL DEFAULT 'low',
+    active INTEGER NOT NULL DEFAULT 1,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_role_life_courses_role
+    ON role_life_courses(role_id, weekday, active);
+
+CREATE TABLE IF NOT EXISTS user_daily_schedules (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    day_date TEXT NOT NULL,
+    role_id INTEGER,
+    wake_time TEXT NOT NULL DEFAULT '08:00',
+    planned_bedtime TEXT NOT NULL DEFAULT '23:30',
+    actual_sleep_at REAL,
+    actual_wake_at REAL,
+    sleep_events TEXT NOT NULL DEFAULT '{}',
+    day_theme TEXT NOT NULL DEFAULT '',
+    generated_by TEXT NOT NULL DEFAULT 'rule',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL,
+    UNIQUE(user_id, day_date)
+);
+CREATE INDEX IF NOT EXISTS idx_user_daily_schedules_user_day
+    ON user_daily_schedules(user_id, day_date);
+
+CREATE TABLE IF NOT EXISTS user_schedule_items (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    day_date TEXT NOT NULL,
+    start_min INTEGER NOT NULL,
+    end_min INTEGER NOT NULL,
+    title TEXT NOT NULL,
+    activity_type TEXT NOT NULL DEFAULT 'leisure',
+    place_name TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'planned',
+    source TEXT NOT NULL DEFAULT 'daily_plan',
+    interruptibility TEXT NOT NULL DEFAULT 'medium',
+    created_at REAL NOT NULL,
+    updated_at REAL NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_user_schedule_items_user_day
+    ON user_schedule_items(user_id, day_date, start_min);
+
+CREATE TABLE IF NOT EXISTS user_life_status (
+    user_id INTEGER PRIMARY KEY,
+    activity TEXT NOT NULL DEFAULT '',
+    activity_type TEXT NOT NULL DEFAULT 'leisure',
+    place_name TEXT NOT NULL DEFAULT '',
+    detail TEXT NOT NULL DEFAULT '',
+    schedule_item_id INTEGER,
+    started_at REAL NOT NULL,
+    expected_end_at REAL,
+    is_override INTEGER NOT NULL DEFAULT 0,
+    sleep_state TEXT NOT NULL DEFAULT 'awake',
+    updated_at REAL NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS user_life_logs (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL,
+    day_date TEXT NOT NULL,
+    ts REAL NOT NULL,
+    kind TEXT NOT NULL DEFAULT 'status_change',
+    place_name TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    meta TEXT NOT NULL DEFAULT '{}'
+);
+CREATE INDEX IF NOT EXISTS idx_user_life_logs_user_day_ts
+    ON user_life_logs(user_id, day_date, ts);
+
+CREATE TABLE IF NOT EXISTS announcements (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    title TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL,
+    sender_label TEXT NOT NULL DEFAULT 'Owner',
+    rendered_text TEXT NOT NULL,
+    target_scope TEXT NOT NULL DEFAULT 'active',
+    include_owner INTEGER NOT NULL DEFAULT 1,
+    source TEXT NOT NULL DEFAULT 'webui',
+    created_by_user_id INTEGER,
+    created_at REAL NOT NULL,
+    total_targets INTEGER NOT NULL DEFAULT 0,
+    sent_count INTEGER NOT NULL DEFAULT 0,
+    failed_count INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS idx_announcements_created_at
+    ON announcements(created_at DESC);
+
+CREATE TABLE IF NOT EXISTS announcement_deliveries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    announcement_id INTEGER NOT NULL,
+    user_id INTEGER NOT NULL,
+    platform TEXT NOT NULL DEFAULT 'qq',
+    platform_id TEXT NOT NULL DEFAULT '',
+    display_name TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'pending',
+    error TEXT NOT NULL DEFAULT '',
+    sent_at REAL,
+    UNIQUE(announcement_id, user_id)
+);
+CREATE INDEX IF NOT EXISTS idx_announcement_deliveries_ann
+    ON announcement_deliveries(announcement_id, id);
+CREATE INDEX IF NOT EXISTS idx_announcement_deliveries_user
+    ON announcement_deliveries(user_id);
 """
 
 _CJK = re.compile(r"[0-9A-Za-z一-鿿]+")
@@ -945,6 +1094,10 @@ class Database:
                         "thought TEXT NOT NULL DEFAULT ''"
                     )
             await conn.execute("PRAGMA user_version=14")
+
+        if version < 15:
+            # 生活档案、每日日程、实时状态与足迹表（由 SCHEMA 建表，推进版本号）。
+            await conn.execute("PRAGMA user_version=15")
 
     def _c(self) -> aiosqlite.Connection:
         if self.conn is None:

@@ -48,12 +48,14 @@ class Runtime:
         self.web = self.plugins.get("web")
         self.role = self.plugins.get("role")
         self.proactive = self.plugins.get("proactive")
+        self.life = self.plugins.get("life")
         self.engine.plugins = self.plugins
         self.engine.voice = self.voice
         self.engine.web = self.web
         self.engine.role = self.role
         self.engine.proactive = self.proactive
         self.scheduler.proactive = self.proactive
+        self.scheduler.life = self.life
         self.context.plugins = self.plugins
         self.context.role = self.role
         self.onebot = OneBotAdapter(self.engine, self.settings, asr=None)
@@ -137,8 +139,10 @@ class Runtime:
 
     def _sync_proactive(self) -> None:
         self.proactive = self.plugins.get("proactive")
+        self.life = self.plugins.get("life")
         self.engine.proactive = self.proactive
         self.scheduler.proactive = self.proactive
+        self.scheduler.life = self.life
 
     def sync_web(self) -> None:
         """插件启停/配置变更后，把联网服务同步给 Engine。"""
@@ -180,6 +184,7 @@ class Runtime:
         self.onebot.asr = self.asr
         self.scheduler.settings = self.settings
         self.scheduler.proactive = self.proactive
+        self.scheduler.life = self.life
         self.scheduler.engine_for = self.engine_for
         self.scheduler.plugin_values_for = self.plugins.user_plugin_values
 

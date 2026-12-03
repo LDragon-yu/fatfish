@@ -13,13 +13,21 @@ from .character import service as character_service
 from .config import Settings
 from .context import ContextBuilder
 from .db import Database
-from .llm import LLMClient
+from .llm import LLMClient, split_thinking_tags
 from .media import describe_emoji as describe_emoji_file
 from .media import describe_image as describe_image_file
 from .media import describe_video as describe_video_files
 from .media import extract_image_text as extract_image_text_file
 from .models import TurnResult
-from .tools import TOOL_PLUGIN, TOOLS, ToolExecutor
+from .tools import (
+    TOOL_PLUGIN,
+    TOOLS,
+    ToolExecutor,
+    detect_thinking_leak,
+    fallback_strip_thinking_leak,
+    is_stage_direction,
+    sanitize_outgoing_text,
+)
 from .tts import TTSService
 
 logger = logging.getLogger(__name__)
@@ -123,7 +131,12 @@ class Engine:
                 user_id, "user", user_text=text, media=media
             )
             result = await self._run_turn(
-                user_id, "user", messages, now=now, summary=text[:200]
+                user_id,
+                "user",
+                messages,
+                now=now,
+                summary=text[:200],
+                user_text=text,
             )
             if self.plugins is not None:
                 try:
@@ -369,6 +382,77 @@ class Engine:
             logger.exception("读取插件用户配置失败：%s", plugin_id)
             return None
 
+    async def _clean_outgoing_text(
+        self,
+        text: str,
+        *,
+        user_id: int,
+        user_text: str | None,
+        reasoning_parts: list[str],
+        source: str,
+    ) -> str:
+        """发送前统一防线：剥离思考标签，并在检测到思考/草稿泄漏时自动净化。"""
+        stripped, inline_reasoning = split_thinking_tags(text)
+        if inline_reasoning:
+            reasoning_parts.append(
+                f"[{source} 思考标签已剥离]\n{inline_reasoning}"
+            )
+        cleaned = sanitize_outgoing_text(stripped)
+        if not cleaned:
+            return ""
+        leak_reason = detect_thinking_leak(cleaned)
+        if not leak_reason:
+            return cleaned
+
+        logger.warning(
+            "检测到外发文本疑似混入思考过程，触发净化 user=%s source=%s reason=%s preview=%r",
+            user_id,
+            source,
+            leak_reason,
+            cleaned[:160],
+        )
+        reasoning_parts.append(
+            f"[{source} 思考泄漏已拦截:{leak_reason}]\n{cleaned}"
+        )
+
+        rewritten = ""
+        try:
+            context_hint = (
+                f"对方刚说：{user_text[:200]}\n\n" if user_text else ""
+            )
+            rewrite_prompt = (
+                f"{context_hint}"
+                "下面这段待发送聊天文本混入了模型的内心思考、犹豫、草稿或自我提醒。\n"
+                "请只提取最后定稿要发给对方的话，删掉所有思考过程、括号自言自语和改稿痕迹。\n"
+                "不要解释，不要加引号，不要编造新内容；如果整段纯属内心旁白没有要发的话，只输出空内容。\n\n"
+                f"待净化文本：\n{cleaned}"
+            )
+            resp = await self.llm.chat(
+                [
+                    {
+                        "role": "system",
+                        "content": "你是聊天消息净化器。只输出最终要发给对方的话，绝不输出思考过程或解释。",
+                    },
+                    {"role": "user", "content": rewrite_prompt},
+                ],
+                tools=None,
+                temperature=0.0,
+                max_tokens=300,
+            )
+            rewritten_raw, _ = split_thinking_tags(str(resp.content or ""))
+            rewritten = sanitize_outgoing_text(rewritten_raw)
+        except Exception as exc:  # noqa: BLE001 - 净化失败回退到确定性清理
+            logger.warning("思考泄漏二次净化失败，改用规则清理：%s", exc)
+            rewritten = ""
+
+        if (
+            rewritten
+            and not detect_thinking_leak(rewritten)
+            and not is_stage_direction(rewritten)
+        ):
+            return rewritten
+        return fallback_strip_thinking_leak(cleaned)
+
     async def _run_turn(
         self,
         user_id: int,
@@ -378,6 +462,7 @@ class Engine:
         now: float,
         summary: str,
         thought: dict[str, Any] | None = None,
+        user_text: str | None = None,
     ) -> TurnResult:
         plugin_values: dict[str, dict[str, Any]] = {}
         if self.plugins is not None:
@@ -403,7 +488,9 @@ class Engine:
         reasoning_parts: list[str] = []
         error: str | None = None
         no_op_seen = False
-        tools = await self._tools_for(user_id)
+        tools = await self._tools_for(
+            user_id, trigger=trigger, user_text=user_text
+        )
 
         for _round in range(max(1, self.settings.max_tool_rounds)):
             try:
@@ -467,8 +554,42 @@ class Engine:
                 )
                 for call in response.tool_calls:
                     all_calls.append(call)
+                    exec_args = call.arguments
+                    if call.name in {"send_text", "send_voice"} and isinstance(
+                        exec_args, dict
+                    ):
+                        guarded = await self._clean_outgoing_text(
+                            str(exec_args.get("text") or ""),
+                            user_id=user_id,
+                            user_text=user_text,
+                            reasoning_parts=reasoning_parts,
+                            source=call.name,
+                        )
+                        exec_args = {**exec_args, "text": guarded}
+                    elif call.name == "send_burst" and isinstance(
+                        exec_args, dict
+                    ):
+                        raw_items = exec_args.get("messages")
+                        if isinstance(raw_items, list):
+                            cleaned_items = []
+                            for item in raw_items:
+                                if isinstance(item, dict):
+                                    guarded = await self._clean_outgoing_text(
+                                        str(item.get("text") or ""),
+                                        user_id=user_id,
+                                        user_text=user_text,
+                                        reasoning_parts=reasoning_parts,
+                                        source="send_burst",
+                                    )
+                                    if guarded:
+                                        cleaned_items.append(
+                                            {**item, "text": guarded}
+                                        )
+                                else:
+                                    cleaned_items.append(item)
+                            exec_args = {**exec_args, "messages": cleaned_items}
                     result = await executor.execute(
-                        call.name, call.arguments, now=now
+                        call.name, exec_args, now=now
                     )
                     messages.append(
                         {
@@ -490,9 +611,28 @@ class Engine:
                 continue
 
             if response.content and not executor.outgoing and not no_op_seen:
-                await executor.execute(
-                    "send_text", {"text": response.content, "delay": 0}, now=now
+                cleaned_content = await self._clean_outgoing_text(
+                    response.content,
+                    user_id=user_id,
+                    user_text=user_text,
+                    reasoning_parts=reasoning_parts,
+                    source="content",
                 )
+                # 主动触发或刚做完后台动作时，若模型仅输出括号旁白（如“（刷着视频，没发消息）”），
+                # 视为内部动作记录而非对外发言，避免把旁白泄露到 QQ。
+                if cleaned_content and (
+                    (trigger == "proactive" or bool(all_calls))
+                    and is_stage_direction(cleaned_content)
+                ):
+                    logger.info(
+                        "拦截纯旁白输出，不对外发送 user=%s trigger=%s",
+                        user_id,
+                        trigger,
+                    )
+                elif cleaned_content:
+                    await executor.execute(
+                        "send_text", {"text": cleaned_content, "delay": 0}, now=now
+                    )
             break
 
         if self.tts_for is not None:
@@ -590,8 +730,14 @@ class Engine:
             ]
         return self._dedupe_tools(tools)
 
-    async def _tools_for(self, user_id: int) -> list[dict[str, Any]]:
-        """按用户级插件开关裁剪核心工具与插件工具。"""
+    async def _tools_for(
+        self,
+        user_id: int,
+        *,
+        trigger: str = "proactive",
+        user_text: str | None = None,
+    ) -> list[dict[str, Any]]:
+        """按用户级插件开关与当前消息意图裁剪工具集；日常闲聊只挂载核心发送工具。"""
         tools = list(TOOLS)
         if self.plugins is not None:
             disabled: set[str] = set()
@@ -612,7 +758,83 @@ class Engine:
                 if tool.get("function", {}).get("name")
                 not in {"web_search", "web_fetch"}
             ]
-        return self._dedupe_tools(tools)
+        unique = self._dedupe_tools(tools)
+        if trigger == "user":
+            allowed = self._allowed_tools_for_user_text(user_text)
+            unique = [
+                tool
+                for tool in unique
+                if str(tool.get("function", {}).get("name") or "") in allowed
+            ]
+        return unique
+
+    @staticmethod
+    def _allowed_tools_for_user_text(user_text: str | None) -> set[str]:
+        """闲聊默认只暴露 6 个核心沟通工具，其余能力按消息意图按需挂载。"""
+        from .life.service import needs_life_context
+
+        allowed: set[str] = {
+            "send_text",
+            "send_voice",
+            "send_burst",
+            "search_stickers",
+            "send_sticker",
+            "no_op",
+        }
+        text = str(user_text or "").strip().lower()
+        if not text:
+            return allowed
+        if needs_life_context(text):
+            allowed.update(
+                {
+                    "update_status",
+                    "update_schedule",
+                    "lookup_life_profile",
+                    "get_daily_schedule",
+                }
+            )
+        if any(
+            k in text
+            for k in (
+                "http", "www.", "查", "搜", "新闻", "论文", "天气", "官网", "链接",
+                "多少钱", "是什么", "什么时候", "百科", "最新", "哪年", "真假",
+            )
+        ):
+            allowed.update({"web_search", "web_fetch"})
+        if any(
+            k in text
+            for k in (
+                "claude", "agent", "研究", "写代码", "写个", "做个", "帮我查",
+                "查一下", "调研", "综述", "任务", "系统学习",
+            )
+        ):
+            allowed.update({"ask_claude", "check_claude_task"})
+        if any(
+            k in text
+            for k in (
+                "记住", "别忘", "记一下", "忘了", "别记", "忘掉", "删掉",
+                "过敏", "生日", "我喜欢", "我不吃", "以后", "其实我",
+            )
+        ):
+            allowed.update({"remember", "forget", "update_tag"})
+        if any(
+            k in text
+            for k in (
+                "提醒", "到时候", "几点", "明天", "后天", "下周", "约好",
+                "等通知", "面试", "考试", "开会", "答辩", "复试",
+            )
+        ):
+            allowed.update(
+                {"schedule_think", "open_topic", "update_topic", "close_topic"}
+            )
+        if any(
+            k in text
+            for k in ("啥梗", "什么梗", "啥意思", "什么意思", "黑话", "缩写", "梗", "何意味")
+        ):
+            allowed.add("search_meme_wiki")
+        if any(k in text for k in ("抖音", "刷视频", "短视频", "douyin")):
+            allowed.add("browse_douyin")
+        return allowed
 
     @staticmethod
     def _dedupe_tools(tools: list[dict[str, Any]]) -> list[dict[str, Any]]:

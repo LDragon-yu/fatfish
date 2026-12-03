@@ -6,6 +6,14 @@
 
 ## 当前状态
 
+- **生活档案、Status/Schedule、情绪注意力系统与前端重构（2026-12-01）**：
+  - 新增 `raindrops/life/`（`presets.py`、`sleep.py`、`attention.py`、`planner.py`、`service.py`）与内置插件 `life`（`raindrops/plugins/builtin/life/`），DB 版本升至 15（7 张新表）：
+    - 角色级静态生活档案（`role_life_profiles`、`role_life_places`、`role_life_courses`），内置**北京邮电大学（西土城路校区）**真实校园建筑、新老食堂各楼层档口菜品、周边馆子/咖啡馆及官方 1–14 节作息表与研二周课表预设；
+    - 用户级动态日程、实时状态与客观足迹（`user_daily_schedules`、`user_schedule_items`、`user_life_status`、`user_life_logs`），作为单一事实源注入 `[此刻状态与注意力]`、`[今日足迹与日程]`、`[生活档案锚点]`，杜绝回答“在干嘛/吃了什么/去哪/课表”时凭空编造圆谎；
+    - 提供 4 个工具：`update_status`、`update_schedule`、`lookup_life_profile`、`get_daily_schedule`；外部行动工具执行后自动沉淀今日足迹；
+    - 基于 `character.mood`、十轴与精力构建**情绪驱动注意力系统**（专注度、社交精力、可打断度 + 软驱动行为引导）和**拟真随机作息引擎**（晚睡/熬夜、深夜聊天动态顺延、半夜短暂醒来 `night_awake`、早醒/赖床），熟睡期自动暂缓主动消息与自主时间；
+  - **Web 管理台前端按业务逻辑全面重构**：拆分原 3,789 行单文件 `app.js` 为零构建原生 ES Modules（`raindrops/webui/js/` 与分层 `css/`）；新增侧边栏全局观察对象切换器、4 组语义导航（日常陪伴 / 角色与资产 / 智能协同 / 系统运维）、私聊双栏实时状态/注意力侧栏、一级「今日状态与日程」工作台、「人格与记忆」一级直达页，以及角色页下的「生活档案与固定课表」编辑器；兼容全部旧 Hash 路由。设计见 `docs/life-schedule-system.md`。
+
 - **2026-11-25 合并**：从 Raindrops/AstrBot 版导入私有角色档案与 564 条长期记忆（只存在 `private/`，不入库）；
   新增 `web_search` / `web_fetch` 联网工具、自动记忆整理（每 6 轮）与 `[关系近况]` 注入；
   项目名从 fatfish 改为 Raindrops；NapCat/LLBot 迁入 `vendor/`；旧聊天已归档到 `private/archive/`。
@@ -395,6 +403,8 @@
 conda activate fatfish        # Windows conda 部署（兼容新名 raindrops）
 python -m raindrops           # WebChat: http://127.0.0.1:8080
 start.cmd                     # Windows 一键启动：复用/启动 NapCat 与 core，打开 WebChat
+python scripts/seed_bupt_life.py --dry-run      # 预览为当前角色导入北邮（西土城）生活档案
+python scripts/seed_bupt_life.py --yes          # 自动备份并导入北邮生活档案与今日日程
 python scripts/deidentify_memory.py --dry-run   # 预览记忆脱敏（我/对方）
 python scripts/deidentify_memory.py --yes       # 执行记忆脱敏（先备份）
 python scripts/normalize_memory_meta.py         # 收尾：关系近况/角色提示词/关键词代词

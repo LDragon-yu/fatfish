@@ -604,29 +604,25 @@ async def prompt_blocks(
     now: float | None = None,
 ) -> list[str]:
     snapshot = await load_snapshot(db, user_id, now=now)
-    blocks: list[str] = []
-    tension = virtue.tension_block(
-        snapshot["virtue"],
-        tier=snapshot["mood"]["tier"],
-        special=(
-            snapshot["mood"]["specials"][0]["id"]
-            if snapshot["mood"]["specials"]
-            else ""
-        ),
-        seed=int((snapshot["now"] // 60)) if snapshot["now"] else None,
-    )
-    if tension:
-        blocks.append(tension.strip())
-    mood_block = mood.prompt_block(snapshot["mood"], now=snapshot["now"])
-    if mood_block:
-        blocks.append(mood_block)
-    mbti_block = mbti.prompt_block(snapshot["mbti"])
-    if mbti_block:
-        blocks.append(mbti_block.strip())
-    tarot_block = tarot.prompt_block(snapshot["tarot"], now=snapshot["now"])
-    if tarot_block:
-        blocks.append(tarot_block)
-    return blocks
+    # 日常提示词只保留简洁真实的 [情绪] 状态；美德轴与每日牌灵留在后台调节情绪敏感度，不向聊天灌输 RPG 标签。
+    mood_state = snapshot["mood"]
+    specials = mood_state.get("specials") or []
+    special_id = specials[0]["id"] if specials else ""
+    tier = int(mood_state.get("tier", mood.MOOD_CALM))
+    if not special_id and tier == mood.MOOD_CALM:
+        return ["[情绪]\n平静轻松"]
+    label_text = special_id or mood.MOOD_TIERS[tier]
+    style_text = mood.style_for(special_id, tier)
+    line = f"{label_text}（{style_text}）"
+    cause = str(
+        (specials[0].get("cause") if specials else mood_state.get("cause")) or ""
+    ).strip()
+    if cause and cause not in mood._INTERNAL_CAUSES:
+        line += f"；原因：{cause}"
+    others = [item["id"] for item in specials[1:]]
+    if others:
+        line += f"；略带{'、'.join(others)}"
+    return [f"[情绪]\n{line}"]
 
 
 async def admin_snapshot(

@@ -3,6 +3,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import re
 import uuid
 from typing import Any, Awaitable, Callable, Protocol
 
@@ -12,6 +13,60 @@ from .config import Settings
 from .models import LLMResponse, LLMToolCall
 
 logger = logging.getLogger(__name__)
+
+_THINK_BLOCK_RE = re.compile(
+    r"<(think|thought|thinking|reasoning)\b[^>]*>(.*?)</\1>",
+    re.IGNORECASE | re.DOTALL,
+)
+_THINK_CLOSE_RE = re.compile(
+    r"</(?:think|thought|thinking|reasoning)\s*>",
+    re.IGNORECASE,
+)
+_THINK_OPEN_RE = re.compile(
+    r"<(?:think|thought|thinking|reasoning)\b[^>]*>",
+    re.IGNORECASE,
+)
+
+
+def split_thinking_tags(text: str) -> tuple[str, str | None]:
+    """从模型正文剥离显式思考标签（成对标签、孤立闭标签、截断未闭合开标签）。
+
+    返回 (剥离后的正文, 抽出的思考文本或 None)。
+    """
+    raw = str(text or "")
+    if not raw.strip():
+        return "", None
+
+    thoughts: list[str] = []
+
+    def _collect(match: re.Match[str]) -> str:
+        inner = match.group(2).strip()
+        if inner:
+            thoughts.append(inner)
+        return ""
+
+    cleaned = _THINK_BLOCK_RE.sub(_collect, raw)
+
+    # 若模型省略开标签、直接输出「思考内容...</think>最终回复」，剥离最后一个闭标签及之前内容。
+    close_matches = list(_THINK_CLOSE_RE.finditer(cleaned))
+    if close_matches:
+        last_close = close_matches[-1]
+        prefix = cleaned[: last_close.start()].strip()
+        if prefix:
+            thoughts.append(prefix)
+        cleaned = cleaned[last_close.end() :]
+
+    # 若模型在思考中途被截断、留下未闭合 <think>...，剥离其后全部内容。
+    open_match = _THINK_OPEN_RE.search(cleaned)
+    if open_match:
+        tail = cleaned[open_match.end() :].strip()
+        if tail:
+            thoughts.append(tail)
+        cleaned = cleaned[: open_match.start()]
+
+    cleaned = cleaned.strip()
+    thought = "\n\n".join(part for part in thoughts if part).strip() or None
+    return cleaned, thought
 
 
 class LLMError(RuntimeError):
@@ -93,7 +148,16 @@ class OpenAILLM:
                             arguments=arguments,
                         )
                     )
-                content = (message.content or "").strip()
+                content, inline_reasoning = split_thinking_tags(
+                    message.content or ""
+                )
+                if inline_reasoning:
+                    logger.warning("模型正文包含显式思考标签，已自动剥离")
+                    reasoning = (
+                        f"{reasoning}\n\n{inline_reasoning}"
+                        if reasoning
+                        else inline_reasoning
+                    )
                 if not content and not tool_calls:
                     raise LLMError("模型返回了空内容")
                 usage = getattr(response, "usage", None)

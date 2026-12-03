@@ -286,6 +286,11 @@ _USER_DATA_TABLES = (
     "prompt_reviews",
     "agent_tasks",
     "onebot_seen",
+    "user_daily_schedules",
+    "user_schedule_items",
+    "user_life_status",
+    "user_life_logs",
+    "announcement_deliveries",
 )
 
 

@@ -248,12 +248,11 @@ def prompt_block(
     if card is None:
         return ""
     side = _side(card, current["orientation"])
-    inject = str(side.get("inject") or f"今天你像{current['name']}。")
-    stale = "" if current["date"] == day_key(now) else "（这是上次的牌，还没换新的）"
+    inject = str(side.get("inject") or f"今天有点偏{current['name']}。")
+    stale = "" if current["date"] == day_key(now) else "（上次的牌）"
     return (
-        f"【今日牌灵】{current['name']} · {current['orientation']}\n"
-        f"{stale}{inject}\n"
-        "牌子只决定你怎么说话、对什么更敏感，不决定你高不高兴，也不改你的性格。"
+        f"【今日牌灵】{current['name']} · {current['orientation']}{stale}：{inject}"
+        "（仅作隐性情绪底色参考，不要刻意演，也不要提牌名或强行改口。）"
     )
 
 

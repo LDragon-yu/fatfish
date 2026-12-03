@@ -257,6 +257,12 @@ async def delete_role(db: Database, role_id: int) -> None:
     await db.execute(
         "DELETE FROM role_modules WHERE role_id=?", (int(role_id),)
     )
+    for table in (
+        "role_life_profiles",
+        "role_life_places",
+        "role_life_courses",
+    ):
+        await db.execute(f"DELETE FROM {table} WHERE role_id=?", (int(role_id),))
     await db.execute("DELETE FROM roles WHERE id=?", (int(role_id),))
 
 

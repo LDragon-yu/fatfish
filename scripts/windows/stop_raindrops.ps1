@@ -13,6 +13,14 @@ foreach ($proc in $coreProcs) {
     Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
 }
 
+$workerProcs = Get-CimInstance Win32_Process | Where-Object {
+    $_.CommandLine -and $_.CommandLine -match "claude_bridge_worker\.py"
+}
+foreach ($proc in $workerProcs) {
+    Write-Host "停止独立 Agent Worker PID $($proc.ProcessId)"
+    Stop-Process -Id $proc.ProcessId -Force -ErrorAction SilentlyContinue
+}
+
 if (-not $NapCatDir) { $NapCatDir = $env:RAINDROPS_NAPCAT_DIR }
 if (-not $NapCatDir) {
     $root = (Resolve-Path (Join-Path $PSScriptRoot "..\..")).Path

@@ -1,0 +1,55 @@
+:root {
+  color-scheme: light;
+  --bg: #faf8f5;
+  --surface: #ffffff;
+  --surface-2: #f4f0e9;
+  --surface-3: #ede7dc;
+  --border: #e6e0d6;
+  --border-strong: #d5cdc0;
+  --text: #1f1c18;
+  --text-soft: #433e37;
+  --muted: #787168;
+
+  --accent: #c96f4a;
+  --accent-ink: #8a3f24;
+  --accent-soft: #f7e6de;
+
+  --ok: #3a8b66;
+  --ok-soft: #e5f3ec;
+  --warn: #b7791f;
+  --warn-soft: #faf0dc;
+  --danger: #bf4e4e;
+  --danger-soft: #f8e6e6;
+  --info: #4a6fa5;
+  --info-soft: #e7eef8;
+  --sleep: #5c548a;
+  --sleep-soft: #eceaf7;
+
+  --radius: 12px;
+  --radius-sm: 8px;
+  --shadow: 0 1px 2px rgba(31, 28, 24, 0.05);
+  --shadow-md: 0 6px 20px rgba(31, 28, 24, 0.08);
+  --font: 14px/1.62 "Segoe UI", "PingFang SC", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+  --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+
+* { box-sizing: border-box; }
+
+html, body { height: 100%; }
+
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font: var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+
+button, input, select, textarea { font: inherit; color: inherit; }
+a { color: inherit; text-decoration: none; }
+code, pre { font-family: var(--mono); }
+
+.hidden { display: none !important; }
+.muted { color: var(--muted); }
+.error { color: var(--danger); }
+.mono { font-family: var(--mono); }

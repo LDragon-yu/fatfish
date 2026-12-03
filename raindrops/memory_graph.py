@@ -127,7 +127,13 @@ _ANCHOR_IGNORE = _STOP_WORDS | {
     "真的", "可能", "如果", "以后", "以前", "已经", "这个", "那个",
     "一下", "memory", "记得", "忘了", "想不起来", "你的", "我的",
     "他的", "她的", "你们", "我们", "他们", "你的记忆", "记忆里",
+    "好的", "好吧", "好呢", "好呀", "好哦", "嗯嗯", "哈哈", "哈哈哈",
+    "晚安", "早安", "谢谢", "没事", "没关系", "行吧", "对呀", "是的",
+    "确实", "认真", "在吗", "在呢", "干嘛", "醒啦", "知道啦", "知道了",
+    "真的吗", "认真的", "没问题", "还行", "算了", "随便",
 }
+
+_TRAILING_PARTICLES = "啦啊呀呢吧哦嘛哈咧咯了的吗"
 
 _CJK_RUN = re.compile(r"[0-9A-Za-z一-鿿]+")
 _WORD = re.compile(r"[a-zA-Z][a-zA-Z0-9_\-]{2,}")
@@ -297,8 +303,11 @@ def _anchor_terms(query: str) -> list[str]:
         token = token.strip().lower()
         if len(token) < 2 or token in _ANCHOR_IGNORE:
             continue
-        if token not in terms:
-            terms.append(token)
+        stripped = token.rstrip(_TRAILING_PARTICLES)
+        if len(stripped) < 2 or stripped in _ANCHOR_IGNORE:
+            continue
+        if stripped not in terms:
+            terms.append(stripped)
     return terms[:12]
 
 
@@ -1342,28 +1351,38 @@ async def build_memory_blocks(
     query: str,
     user_text: str | None = None,
     *,
-    core_limit: int = 10,
-    recent_events: int = 2,
-    recall_limit: int = 8,
-    raw_limit: int = 6,
-    max_lines: int = 14,
+    core_limit: int = 0,
+    recent_events: int = 0,
+    recall_limit: int = 4,
+    raw_limit: int = 2,
+    max_lines: int = 5,
+    include_notes: bool = True,
     recall_out: list[int] | None = None,
 ) -> list[str]:
-    """构建 [关系近况] 与 [长期记忆]（图谱版）。"""
+    """构建 [关系近况] 与 [长期记忆]（图谱版；默认严格按话题命中才注入）。"""
     user_id = int(user_id)
     query = str(query or "").strip()
     blocks: list[str] = []
-    notes = str(await db.get_state(user_id, "relationship_notes", "") or "").strip()
-    if notes:
-        blocks.append("[关系近况]\n" + notes)
+    if include_notes:
+        notes = str(await db.get_state(user_id, "relationship_notes", "") or "").strip()
+        if notes:
+            blocks.append("[关系近况]\n" + notes)
 
-    activation = await activate(db, user_id, query, limit=max(1, int(recall_limit)))
-    core_candidates = await db.list_memories(user_id, limit=400)
-    memory_by_id = {int(item["id"]): item for item in core_candidates}
+    core_limit = max(0, int(core_limit))
+    recent_events = max(0, int(recent_events))
+    recall_limit = max(0, int(recall_limit))
+    raw_limit = max(0, int(raw_limit))
+    max_lines = max(1, int(max_lines))
+
     anchors = await _known_anchor_terms(db, user_id, query) if query else []
     recalled_memories: list[dict[str, Any]] = []
     recalled_ids: list[int] = []
-    if anchors:
+    core_candidates: list[dict[str, Any]] = []
+    if anchors or core_limit > 0 or recent_events > 0:
+        core_candidates = await db.list_memories(user_id, limit=400)
+    memory_by_id = {int(item["id"]): item for item in core_candidates}
+    if anchors and recall_limit > 0:
+        activation = await activate(db, user_id, query, limit=recall_limit)
         for item in activation["items"]:
             raw_id = str(item.get("id") or "")
             if not raw_id.startswith("m:"):
@@ -1391,32 +1410,41 @@ async def build_memory_blocks(
                 continue
             recalled_memories.append(memory)
             recalled_ids.append(memory_id)
-    if recall_out is not None and query:
-        direct_ids = {
-            int(str(item.get("id") or "")[2:])
-            for item in activation["items"]
-            if str(item.get("id") or "").startswith("m:")
-            and item.get("direct")
-            and float(item.get("score") or 0) >= 0.35
-        }
-        recall_out.extend(
-            list(dict.fromkeys(mid for mid in recalled_ids if mid in direct_ids))[:3]
-        )
-    core = [
-        item
-        for item in core_candidates
-        if str(item.get("type")) in {"preference", "relationship", "semantic"}
-        and int(item.get("importance") or 0) >= 4
-    ][: max(0, int(core_limit))]
-    recent = [
-        item
-        for item in sorted(
-            core_candidates,
-            key=lambda item: float(item.get("happened_at") or item.get("created_at") or 0),
-            reverse=True,
-        )
-        if str(item.get("type")) == "episodic"
-    ][: max(0, int(recent_events))]
+        if recall_out is not None and query:
+            direct_ids = {
+                int(str(item.get("id") or "")[2:])
+                for item in activation["items"]
+                if str(item.get("id") or "").startswith("m:")
+                and item.get("direct")
+                and float(item.get("score") or 0) >= 0.35
+            }
+            recall_out.extend(
+                list(dict.fromkeys(mid for mid in recalled_ids if mid in direct_ids))[:3]
+            )
+
+    core = (
+        [
+            item
+            for item in core_candidates
+            if str(item.get("type")) in {"preference", "relationship", "semantic"}
+            and int(item.get("importance") or 0) >= 4
+        ][:core_limit]
+        if core_limit > 0
+        else []
+    )
+    recent = (
+        [
+            item
+            for item in sorted(
+                core_candidates,
+                key=lambda item: float(item.get("happened_at") or item.get("created_at") or 0),
+                reverse=True,
+            )
+            if str(item.get("type")) == "episodic"
+        ][:recent_events]
+        if recent_events > 0
+        else []
+    )
 
     lines: list[str] = []
     seen: set[int] = set()
@@ -1430,21 +1458,21 @@ async def build_memory_blocks(
         stamp = _format_memory_time(
             memory.get("happened_at") or memory.get("created_at"), settings.tz
         )
-        content = _clean_text(memory.get("content") or memory.get("title"), 220)
+        content = _clean_text(memory.get("content") or memory.get("title"), 140)
         if not content:
             return ""
         if stamp:
             if str(memory.get("type")) == "episodic":
                 return f"- （{label}｜{stamp}）{content}"
-            return f"- （{label}｜记于 {stamp}）{content}"
+            return f"- （{label}｜{stamp}）{content}"
         return f"- （{label}）{content}"
 
-    # 与当前问题直接相关的记忆优先，避免被十条通用核心记忆挤掉。
     for memory in recalled_memories:
         line = render(memory)
         if line:
             lines.append(line)
-    if query and not recalled_memories:
+    # 仅在显式开启核心兜底（core_limit > 0）时补充无直接命中提示；按需模式下没命中直接不塞。
+    if query and not recalled_memories and core_limit > 0:
         lines.append(
             "- （没有检索到与这句话直接相关的长期记忆；不确定就直说，不要编）"
         )
@@ -1453,10 +1481,18 @@ async def build_memory_blocks(
         if line:
             lines.append(line)
 
-    if raw_limit:
-        raw = await db.search_messages(user_id, query, max(0, int(raw_limit))) if query else []
+    # 仅当未命中结构化记忆且查询含实义锚点时才补充少量原话，避免泛词误召无关旧消息。
+    query_anchors = _anchor_terms(query) if query else []
+    if raw_limit > 0 and query_anchors and (not recalled_memories or core_limit > 0):
+        raw = await db.search_messages(user_id, query, raw_limit)
         for row in raw:
-            if user_text and str(row.get("text") or "").strip() == str(user_text).strip():
+            row_text = str(row.get("text") or "").strip()
+            if not row_text:
+                continue
+            if user_text and row_text == str(user_text).strip():
+                continue
+            low = row_text.lower()
+            if not any(term in low for term in query_anchors):
                 continue
             who = "我" if row.get("role") == "assistant" else "对方"
             ts = row.get("ts")
@@ -1466,11 +1502,9 @@ async def build_memory_blocks(
                 else "未知时间"
             )
             lines.append(
-                f"- 原话（{stamp}，{who}）：{_clean_text(row.get('text'), 160)}"
+                f"- 原话（{stamp}，{who}）：{_clean_text(row_text, 100)}"
             )
 
     if lines:
-        blocks.append("[长期记忆]\n" + "\n".join(lines[: max(1, int(max_lines))]))
-    elif query:
-        blocks.append("[长期记忆]\n（没有检索到相关记忆，不要编）")
+        blocks.append("[长期记忆]\n" + "\n".join(lines[:max_lines]))
     return blocks

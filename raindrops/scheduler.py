@@ -75,6 +75,7 @@ class Scheduler:
         self.db = db
         self.settings = settings
         self.proactive = None
+        self.life = None
         self._task: asyncio.Task[None] | None = None
         self._stop = asyncio.Event()
 
@@ -217,6 +218,37 @@ class Scheduler:
                     thought_topic == AUTONOMY_TOPIC
                     or thought_reason.startswith(AUTONOMY_TOPIC)
                 )
+                if self.life is not None and getattr(self.life, "available", False):
+                    life_enabled = True
+                    if getattr(engine, "plugins", None) is not None:
+                        life_enabled = await engine.plugins.is_enabled_for(
+                            user_id, "life"
+                        )
+                    if life_enabled:
+                        life_values = None
+                        if self.plugin_values_for is not None:
+                            try:
+                                life_values = await self.plugin_values_for(
+                                    int(user_id), "life"
+                                )
+                            except Exception:  # noqa: BLE001
+                                life_values = None
+                        awake_at = await self.life.sleep_defer_until(
+                            user_id, now, life_values
+                        )
+                        if awake_at is not None and awake_at > now + 60:
+                            await self.db.update_thought(
+                                user_id, thought["id"], due_at=awake_at
+                            )
+                            logger.info(
+                                "熟睡期间暂缓主动触发 user=%s thought=%s 到 %s",
+                                user_id,
+                                thought["id"],
+                                datetime.fromtimestamp(
+                                    awake_at, self.settings.tz
+                                ).strftime("%m-%d %H:%M"),
+                            )
+                            continue
                 if self.proactive is not None and not await self._allow_now(
                     user_id, now, values
                 ):

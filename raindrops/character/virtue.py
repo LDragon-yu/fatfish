@@ -449,7 +449,7 @@ TUGS: dict[str, tuple[str, ...]] = {
     "无趣|怯懦": ("什么都提不起劲，连开口问一句都不敢", "觉得没意思，也懒得冒这个险"),
 }
 
-_TENSION_THRESHOLD = 4
+_TENSION_THRESHOLD = 6
 _TIE_GAP = 3
 _BULK_MIN = 8
 _BULK_COUNT = 6
@@ -510,11 +510,7 @@ def _bulk_block(axes: Mapping[str, Any]) -> str:
 
 
 def _neutral_block() -> str:
-    return (
-        "【你此刻的样子】（这是你这个人在这一刻的活法，和「心情」是两回事，别报数值）\n"
-        "- 现在没有哪股劲特别强：不特别高傲也不特别怂，不特别慷慨也不特别贪。\n"
-        "  碰到事就按常识和你自己的掂量来，不用刻意演某种性格，也别强行找一个人格出来。\n\n"
-    )
+    return "【你此刻的样子】状态平稳，按你平时的人设和直觉自然聊，不用刻意演某种性格。"
 
 
 def tension_block(
@@ -548,80 +544,13 @@ def tension_block(
         )
     if not active:
         return _neutral_block()
-    active.sort(key=lambda item: item["strength"] + rng.random() * 1.2, reverse=True)
-
-    def boost(item: Mapping[str, Any]) -> float:
-        value = 0.0
-        if tier <= 2 and item["name"] in {"暴怒", "傲慢"}:
-            value += 1.5
-        if tier >= 5 and item["name"] in {"仁爱", "慷慨"}:
-            value += 1.0
-        if "害怕" in special and item["name"] == "怯懦":
-            value += 1.5
-        if ("委屈" in special or "失落" in special) and item["name"] in {"无趣", "懒惰"}:
-            value += 0.5
-        return value
-
-    tug: dict[str, Any] | None = None
-    for index, first in enumerate(active):
-        for second in active[index + 1 :]:
-            if first["pair"] == second["pair"]:
-                continue
-            key = "|".join(sorted((first["name"], second["name"])))
-            phrases = TUGS.get(key)
-            opposite = first["is_sin"] != second["is_sin"]
-            if not phrases and not opposite:
-                continue
-            first_score = first["strength"] + boost(first)
-            second_score = second["strength"] + boost(second)
-            if abs(first["strength"] - second["strength"]) < _TIE_GAP:
-                first_score += rng.random() * _TIE_GAP
-                second_score += rng.random() * _TIE_GAP
-            winner, loser = (first, second) if first_score >= second_score else (second, first)
-            if phrases:
-                phrase = phrases[rng.randrange(len(phrases))]
-            else:
-                phrase = f"想{loser['desc'] or '那样做'}，可那股{loser['name']}的劲儿又冒头"
-            tug = {
-                "win": winner,
-                "lose": loser,
-                "phrase": phrase,
-                "close": abs(first_score - second_score) < 1.2,
-            }
-            break
-        if tug:
-            break
-
-    stage = tug["win"] if tug else active[0]
-    aside = [
-        item
-        for item in active
-        if item is not stage and (not tug or item is not tug["lose"])
-    ][:2]
-    lines = [
-        f"- 这会儿主要看「{stage['name']}」："
-        f"{stage['scene'] + '——' if stage['scene'] else ''}{stage['desc']}"
-    ]
-    if tug:
-        lines.append(f"- 心里还有「{tug['lose']['name']}」在拉：{tug['phrase']}")
-        lines.append(
-            "　两股差不多重，这一下谁占上风不好说——可能一半一半，说到一半自己都能改口。"
-            if tug["close"]
-            else f"　这回是「{tug['win']['name']}」压住了「{tug['lose']['name']}」，但另一股没消，只是没吭声。"
-        )
-    if aside:
-        lines.append(
-            "- 旁边还杵着："
-            + "、".join(
-                f"{item['name']}（{item['scene'] or '随时'}）" for item in aside
-            )
-            + "——在场，但这会儿没上台。"
-        )
+    active.sort(key=lambda item: item["strength"] + rng.random() * 0.8, reverse=True)
+    top = active[:2]
+    bits = [f"偏「{item['name']}」（{item['desc']}）" for item in top]
     return (
-        "【你此刻的样子】（这是你这个人在这一刻的活法，和「心情」是两回事，别报数值）\n"
-        + "\n".join(lines)
-        + "\n（人本来就会自相矛盾：想一套、做一套、说着说着又改口，都正常。"
-        + "别把自己解释成一个统一的性格，也别硬把那股没上台的劲演出来——它只是在场。）\n\n"
+        "【你此刻的样子】"
+        + "；".join(bits)
+        + "。碰到相关场合自然带一点就行，别刻意演内心戏，也别报数值。"
     )
 
 

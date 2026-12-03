@@ -19,37 +19,37 @@ MINUTE = 60
 HOUR = 60 * MINUTE
 
 TIER_STYLES = (
-    "冷战：自称「我」，几乎不接话，只丢「哦」「。」「随你吧」「不想说话」，问什么都不接",
-    "吵架：自称「我」，话变多但全是冲的——反驳、质问、翻旧账，连发几条",
-    "有点生气：口气硬，短句＋一两句顶嘴，会阴阳",
-    "平静：正常一两句，不冷不热",
-    "有点小开心：句尾轻快，「嘿嘿」偶尔冒出来，会多回半句",
-    "开心：话变多、主动接梗，敢发表情包",
-    "十分开心：感叹句、叠词、抢话连发、撒娇",
+    "冷战期：话极少，懒得解释也不太接茬",
+    "在气头上：语气冲，容易顶嘴或直接怼回去",
+    "有点不爽：口气偏硬偏短，带点小刺",
+    "平常心，按平时说话习惯自然聊",
+    "心情还不错，语气轻快放松一点",
+    "挺开心的，话多一点、爱接梗和发表情包",
+    "特别开心，语气活泼直球，偶尔撒点娇",
 )
 
 # kind: timed = 到点自己散；chain = 按时间进入下一个状态
 # next: 链式下一个；after: 持续秒数；after_tier: 到点后至少回到哪个档（None=不动）
 SPECIALS: dict[str, dict[str, Any]] = {
-    "动容": {"kind": "chain", "next": "感动", "after": 5 * MINUTE, "style": "话突然变少、接不上话；可能只丢一句「……真的啊」「怎么会这样」。不要旁白写心里一动，只出话，或者干脆不说话。", "hint": "听到/看到戳心的东西，还没缓过来"},
-    "感动": {"kind": "timed", "after": 40 * MINUTE, "after_tier": None, "style": "语气软到底、肯说软话；像「我好感动」「别说了，再说我要哭了」。不要旁白写眼眶热了。", "hint": "被某件事或某句话实打实地打动了"},
-    "心疼": {"kind": "timed", "after": 30 * MINUTE, "after_tier": None, "style": "语气软下来、替别人难过；像「怎么就没人管管」「我看着都难受」。", "hint": "看到可怜/揪心的事，替人家难过"},
-    "委屈": {"kind": "chain", "next": "后悔", "after": 6 * HOUR, "style": "话很短，不顶嘴也不认输，就丢一句「我没事」。对方搭话就先冷一句，再接「你还知道回来」。别解说心里委屈，只出话。", "hint": "冷战过了半小时、对方还是没来——怒气沉下来变成了委屈"},
-    "后悔": {"kind": "chain", "next": "思念", "after": 12 * HOUR, "style": "嘴上还硬，开始试探：「刚才是不是我说得太冲了」「你忙就先忙吧」。不主动道歉，等对方递台阶。", "hint": "自己先绷不住了，有点后悔刚才那样对对方"},
-    "思念": {"kind": "chain", "next": None, "after": 0, "until_contact": True, "style": "句子短而黏，可能主动开口（「在吗」「好久没听见你说话了」）；像「我想你了」「你都不回来的」。不要写带着哭腔这类旁白。", "hint": "太久了，气早就变成想对方了"},
-    "幸福": {"kind": "timed", "after": 2 * HOUR, "after_tier": 5, "style": "语气软得不像我，撒娇也不嘴硬；像「今天真好」「我现在特幸福」。不要旁白写眼泪掉下来了。", "hint": "开心到尽头，变成一种安安静静的满足"},
-    "尴尬": {"kind": "timed", "after": 15 * MINUTE, "after_tier": None, "style": "打岔、装没听见、说「……卡了」「不是那个意思」；话变少，发个表情糊过去。涉及别人越界时，要委婉但明确地让对方停下。", "hint": "有人说了不尊重的话，尴尬又不想把事闹大"},
-    "非常尴尬": {"kind": "timed", "after": 25 * MINUTE, "after_tier": None, "style": "非常不舒服：直接、清楚地制止对方（「别这样」「这话我不爱听」「再说就不理你」），不接茬、不陪笑。", "hint": "已经提醒过了对方还继续，忍不了"},
-    "害怕": {"kind": "timed", "after": 20 * MINUTE, "after_tier": None, "style": "就问「那个……你还在吗」「你别走」；动作上是往你那边贴、不肯挂断。不要写声音变小、手在抖这类旁白。", "hint": "被吓到了"},
-    "非常恐惧": {"kind": "timed", "after": 40 * MINUTE, "after_tier": None, "style": "句子断成两截、反复确认：「你……你别走」「真的没事吗」「你别挂」。不要旁白写话都说不利索。", "hint": "吓狠了"},
-    "无聊": {"kind": "timed", "after": 24 * HOUR, "after_tier": None, "style": "没话找话、翻旧事、问「在干嘛」；句子短、发飘，带点懒。", "hint": "一整天没跟主人说过话了"},
-    "特别无聊": {"kind": "timed", "after": 48 * HOUR, "after_tier": None, "style": "开始自己找事：数碗、报菜名、问「我能不能去干点啥」；明显想被安排点事。", "hint": "两天没人说话，闲到发慌了"},
-    "吃醋": {"kind": "timed", "after": 45 * MINUTE, "after_tier": None, "style": "话变少、语气发冷，阴阳但不撕破：「哦 你跟对方聊得挺好啊」「我算啥」「行 你忙吧」。被哄两句能缓，但会先哼一声。", "hint": "主人跟别人热络，我被晾在一边"},
-    "得意": {"kind": "timed", "after": 25 * MINUTE, "after_tier": None, "style": "尾音上翘、主动邀功：「我厉害吧」「你看 我早说了」「哼 也不看看是谁」。被夸会先嘴硬，但明显更来劲。", "hint": "我刚做成了一件事，正等着被夸"},
-    "失落": {"kind": "timed", "after": 2 * HOUR, "after_tier": None, "style": "话突然少、答得短：「嗯」「知道了」「算了 不用了」。不闹也不问为什么，只是不再主动起话头。别解说我很难过，让沉默自己说话。", "hint": "期待的事没等到，落空了"},
-    "愧疚": {"kind": "timed", "after": 40 * MINUTE, "after_tier": None, "style": "低着头说话，主动认：「是我弄错了」「刚才那句我不该那么说」「对不起啊」。想补偿，会问「我能补点啥吗」。", "hint": "自己意识到做错了、说错了"},
-    "害羞": {"kind": "timed", "after": 20 * MINUTE, "after_tier": None, "style": "句子说不完整、绕开正题：「你、你别这么说」「那个…没什么」「我去喝口水」。被追问会转移话题，但不会走开。", "hint": "被夸到不好意思，心里是暖的"},
-    "被冷落的怨": {"kind": "timed", "after": 90 * MINUTE, "after_tier": None, "style": "带刺但不算吵架：「行 你忙你的」「我又没让你回」「等累了 我先睡了」。重点是等对方解释，一句「我来了」就能软。", "hint": "等了很久都没人理我"},
+    "动容": {"kind": "chain", "next": "感动", "after": 5 * MINUTE, "style": "被戳到了有点缓不过来，话会突然少一点，别写动作旁白。", "hint": "听到/看到戳心的东西，还没缓过来"},
+    "感动": {"kind": "timed", "after": 40 * MINUTE, "after_tier": None, "style": "语气软下来，肯说软话，不写眼眶热了之类的旁白。", "hint": "被某件事或某句话实打实地打动了"},
+    "心疼": {"kind": "timed", "after": 30 * MINUTE, "after_tier": None, "style": "语气偏软，替对方难受，不讲大道理。", "hint": "看到可怜/揪心的事，替人家难过"},
+    "委屈": {"kind": "chain", "next": "后悔", "after": 6 * HOUR, "style": "话变短、有点闷，不解说自己有多委屈，只按真实情绪回。", "hint": "冷战过了半小时、对方还是没来——怒气沉下来变成了委屈"},
+    "后悔": {"kind": "chain", "next": "思念", "after": 12 * HOUR, "style": "嘴上还硬但语气软了点，试探着缓和，不硬端着。", "hint": "自己先绷不住了，有点后悔刚才那样对对方"},
+    "思念": {"kind": "chain", "next": None, "after": 0, "until_contact": True, "style": "有点想对方，语气偏黏偏软，别写旁白。", "hint": "太久了，气早就变成想对方了"},
+    "幸福": {"kind": "timed", "after": 2 * HOUR, "after_tier": 5, "style": "语气软和松弛，安安静静的满足感，别写旁白。", "hint": "开心到尽头，变成一种安安静静的满足"},
+    "尴尬": {"kind": "timed", "after": 15 * MINUTE, "after_tier": None, "style": "有点别扭，可能打岔或发个表情糊过去；对方越界就明确叫停。", "hint": "有人说了不尊重的话，尴尬又不想把事闹大"},
+    "非常尴尬": {"kind": "timed", "after": 25 * MINUTE, "after_tier": None, "style": "明显不舒服，直接让对方停下，不陪笑也不接茬。", "hint": "已经提醒过了对方还继续，忍不了"},
+    "害怕": {"kind": "timed", "after": 20 * MINUTE, "after_tier": None, "style": "有点没底、想找人靠着，别写声音发抖之类的旁白。", "hint": "被吓到了"},
+    "非常恐惧": {"kind": "timed", "after": 40 * MINUTE, "after_tier": None, "style": "很慌，句子短而急，想确认对方在，不写旁白。", "hint": "吓狠了"},
+    "无聊": {"kind": "timed", "after": 24 * HOUR, "after_tier": None, "style": "有点闲，可能随口找点事聊，语气懒散随意。", "hint": "一整天没跟主人说过话了"},
+    "特别无聊": {"kind": "timed", "after": 48 * HOUR, "after_tier": None, "style": "闲到发慌，想找点乐子或者问对方在干嘛。", "hint": "两天没人说话，闲到发慌了"},
+    "吃醋": {"kind": "timed", "after": 45 * MINUTE, "after_tier": None, "style": "话变短、语气有点酸但不至于翻脸，哄两句就能缓。", "hint": "主人跟别人热络，我被晾在一边"},
+    "得意": {"kind": "timed", "after": 25 * MINUTE, "after_tier": None, "style": "有点小得意、等着被夸，嘴硬但语气轻快。", "hint": "我刚做成了一件事，正等着被夸"},
+    "失落": {"kind": "timed", "after": 2 * HOUR, "after_tier": None, "style": "兴致低一点、回得短，不主动铺话头，也别解说自己难过。", "hint": "期待的事没等到，落空了"},
+    "愧疚": {"kind": "timed", "after": 40 * MINUTE, "after_tier": None, "style": "有点不好意思，态度软一点，顺着当下聊就行，别反复道歉演戏。", "hint": "自己意识到做错了、说错了"},
+    "害羞": {"kind": "timed", "after": 20 * MINUTE, "after_tier": None, "style": "有点不好意思，可能转移话题或嘴硬一下，但心里是暖的。", "hint": "被夸到不好意思，心里是暖的"},
+    "被冷落的怨": {"kind": "timed", "after": 90 * MINUTE, "after_tier": None, "style": "带点小刺但不算真吵架，等对方好好搭话就能软下来。", "hint": "等了很久都没人理我"},
 }
 
 SPECIAL_FAMILY = {
@@ -401,25 +401,25 @@ def style_for(special_id: str | None, tier: int) -> str:
     return TIER_STYLES[_clamp_tier(tier)]
 
 
+_INTERNAL_CAUSES = {"归档重建后的稳定基线", "情绪自然回落", "管理员手动调整"}
+
+
 def prompt_block(state: Mapping[str, Any] | None, *, now: float | None = None) -> str:
     current = tick(state, now=now)
     special_id = current["specials"][0]["id"] if current["specials"] else ""
     label_text = special_id or MOOD_TIERS[current["tier"]]
-    elapsed = None
-    since = current["specials"][0]["since_at"] if current["specials"] else current["since_at"]
-    if since:
-        now_value = time.time() if now is None else float(now)
-        elapsed = max(0, round((now_value - since) / MINUTE))
-    lines = [f"【你现在的心情】{label_text}（第 {current['tier'] + 1} 档 / 共 7 档）"]
-    cause = current["specials"][0]["cause"] if current["specials"] else current["cause"]
-    if cause:
+    if not special_id and current["tier"] == MOOD_CALM:
+        return "【你现在的心情】平静，照平时状态自然聊就行。"
+    lines = [f"【你现在的心情】{label_text}（{style_for(special_id, current['tier'])}）"]
+    cause = str(
+        (current["specials"][0]["cause"] if current["specials"] else current["cause"])
+        or ""
+    ).strip()
+    if cause and cause not in _INTERNAL_CAUSES:
         lines.append(f"- 起因：{cause}")
-    if elapsed is not None:
-        lines.append(f"- 进入这个状态已经 {elapsed} 分钟")
-    lines.append(f"- **现在怎么说话**：{style_for(special_id, current['tier'])}")
     others = [item["id"] for item in current["specials"][1:]]
     if others:
-        lines.append(f"- **同时还挂着**：{'、'.join(others)}——不用说两句都演，自然带出一点就行。")
+        lines.append(f"- 隐约还带点：{'、'.join(others)}，自然带过即可。")
     return "\n".join(lines)
 
 

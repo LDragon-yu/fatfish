@@ -24,11 +24,23 @@ class TTSError(RuntimeError):
     pass
 
 
-SENTENCE_RE = re.compile(r"(?<=[。！？!?；;])\s*")
+SENTENCE_RE = re.compile(r"(?<=[。！？!?；;])\s*|\s*\n+\s*")
 COMMA_RE = re.compile(r"(?<=[，,、])\s*")
+_TTS_EMOJI_MARKER_RE = re.compile(r"\[(?:QQ表情|表情包|表情)(?::[^\]]*)?\]")
+_TTS_ENDS_PUNCT = set("。！？!?；;，,、…~～. ")
 SENTENCE_PAUSE_SECONDS = 0.5
 SENTENCE_SPLIT_MIN = 24
 TTS_MAX_CHUNKS = 12
+
+
+def _join_speech_chunks(left: str, right: str) -> str:
+    if not left:
+        return right
+    if not right:
+        return left
+    if left[-1] in _TTS_ENDS_PUNCT:
+        return left + right
+    return left + "，" + right
 
 
 def _merge_clauses(pieces: list[str], max_chars: int, min_chunk: int = 12) -> list[str]:
@@ -67,7 +79,7 @@ def _merge_clauses(pieces: list[str], max_chars: int, min_chunk: int = 12) -> li
 
 
 def split_for_tts(text: str, max_chars: int = 120, total_max: int = 300) -> list[str]:
-    text = (text or "").strip()
+    text = _TTS_EMOJI_MARKER_RE.sub("", str(text or "")).strip()
     if not text:
         return []
     if len(text) > total_max:
@@ -92,9 +104,9 @@ def split_for_tts(text: str, max_chars: int = 120, total_max: int = 300) -> list
         if (
             merged
             and (len(merged[-1]) < 12 or len(chunk) < 12)
-            and len(merged[-1]) + len(chunk) <= max_chars
+            and len(merged[-1]) + len(chunk) + 1 <= max_chars
         ):
-            merged[-1] += chunk
+            merged[-1] = _join_speech_chunks(merged[-1], chunk)
         else:
             merged.append(chunk)
     chunks = merged
@@ -103,14 +115,14 @@ def split_for_tts(text: str, max_chars: int = 120, total_max: int = 300) -> list
         best_index = -1
         best_len = max_chars + 1
         for index in range(len(chunks) - 1):
-            merged_len = len(chunks[index]) + len(chunks[index + 1])
+            merged_len = len(chunks[index]) + len(chunks[index + 1]) + 1
             if merged_len <= max_chars and merged_len < best_len:
                 best_index = index
                 best_len = merged_len
         if best_index < 0:
             break
         chunks[best_index : best_index + 2] = [
-            chunks[best_index] + chunks[best_index + 1]
+            _join_speech_chunks(chunks[best_index], chunks[best_index + 1])
         ]
     if len(chunks) > TTS_MAX_CHUNKS:
         raise TTSError(f"语音文本拆成 {len(chunks)} 段，过多")

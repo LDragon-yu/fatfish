@@ -24,7 +24,10 @@ DEFAULT_MAX_RULES = 6
 MAX_MODULE_CHARS = 600
 
 _ANALYSIS_PROMPT = """你是{bot_name}的语言编辑，专门清除聊天里的“AI 味”。
-下面是最近一段聊天（对方=用户，我={bot_name}）。重点看我发出的消息，不要评价用户本人。
+下面是最近一段聊天（对方=用户，我={bot_name}；单条消息内换行已用「 / 」标出）。重点看我发出的消息，不要评价用户本人。
+
+客观节奏体检：
+{metrics_summary}
 
 最近聊天：
 {conversation}
@@ -32,16 +35,17 @@ _ANALYSIS_PROMPT = """你是{bot_name}的语言编辑，专门清除聊天里的
 当前「近期表达」模块：
 {current_module}
 
-请找出我表达里像 AI / 客服 / 心理咨询 / 写作助手的痕迹，尤其是：
-- 评价、总结或复述用户刚说的话，例如“你这句话挺稳的”“你说得很有道理”“听起来你…”；
-- 首先、其次、总的来说、换句话说、需要注意的是、从某种角度、这意味着这类结构化连接词；
-- 空泛安抚、强行共情、建议清单、总结升华、每句都完整收尾；
-- 过于书面的词、排比、对称句、解释腔。
+请找出我表达里像 AI / 客服 / 捧哏剧本 / 写作助手的痕迹，尤其是：
+- 摘词点评开头：把对方刚说的词拎出来先定性或复述再展开（如“单机好”“地锅鸡可以”“刁民这词”“这状态我熟”）；
+- 诗歌体/固定多拍节奏：单轮机械切出 3–5 行“点评→展开→金句→叮嘱”的剧本结构；
+- 末尾高频“别……”式叮嘱/说教（“别熬夜”“别空腹”“别摔键盘”），或频繁用“行/行吧/这话我认/我记着了”起手；
+- 对称句、对仗金句、总结升华、括号动作旁白、首先/其次/换句话说等书面结构词；
+- 只围着对方的话捧哏，缺少真人随性的单句反应、笑声、表情包或顺手聊自己。
 
-把发现写成具体、可执行的说话规则：
-- 用“不要…”“直接…”“先说…再说…”这种口吻；
+把发现写成极简、正向优先、可直接执行的说话提醒：
+- 优先写“怎么做”（如“一两句说完就停，想到自己的事顺手聊”），不要堆满长篇“不要……”负面清单；
 - 不要引用超过 12 个字的聊天原文，不要写用户隐私；
-- 保留仍然有效的旧规则，合并重复，最终 module_content 控制在 150–500 字，最多 {max_rules} 条；
+- 保留仍然有效的旧提醒，合并重复，最终 module_content 控制在 120–320 字，最多 {max_rules} 条；
 - 只针对表达方式，不修改人设、身份、价值观和行为原则；
 - 没有明显问题时 module_content 留空，不要为了凑字数硬写。
 
@@ -56,6 +60,11 @@ _HINTS = (
     "说到点子上",
     "听起来你",
     "我理解你的感受",
+    "这状态我熟",
+    "这话我认",
+    "我记着",
+    "我记下了",
+    "这下好了",
     "首先",
     "其次",
     "总的来说",
@@ -66,6 +75,70 @@ _HINTS = (
     "你可以尝试",
     "如果你愿意",
 )
+
+_STARTER_XING = re.compile(r"^(?:行(?:吧|行行)?|好吧)[，,\s]")
+_NAG_BIE = re.compile(r"(?:^|[\n，,。！？!?\s])别[^，,。！？!?\n]{2,14}")
+_STAGE_DIR = re.compile(r"^[（(][^（）()]{2,120}[）)]$")
+
+
+def analyze_style_metrics(assistants: list[Mapping[str, Any]]) -> dict[str, Any]:
+    """统计最近助手发言里常见的 AI 排版与句式痕迹，辅助语言编辑判断。"""
+    total = len(assistants)
+    if total == 0:
+        return {"total": 0, "summary": "暂无足够样本"}
+    blank_line_msgs = 0
+    multi_line_3plus = 0
+    total_lines = 0
+    nag_bie = 0
+    xing_starter = 0
+    haha_or_emoji = 0
+    stage_dirs = 0
+    for row in assistants:
+        text = str(row.get("text") or "").replace("\r\n", "\n").strip()
+        if not text:
+            continue
+        if "\n\n" in text:
+            blank_line_msgs += 1
+        lines = [line.strip() for line in text.splitlines() if line.strip()]
+        total_lines += max(1, len(lines))
+        if len(lines) >= 3:
+            multi_line_3plus += 1
+        if _NAG_BIE.search(text):
+            nag_bie += 1
+        if _STARTER_XING.search(text):
+            xing_starter += 1
+        if (
+            "哈哈" in text
+            or "[表情包" in text
+            or "[QQ表情" in text
+            or any(ch in text for ch in "😅😭🥳🤬🥺🥰😂🤣")
+        ):
+            haha_or_emoji += 1
+        if _STAGE_DIR.fullmatch(text):
+            stage_dirs += 1
+
+    def pct(n: int) -> str:
+        return f"{round(n * 100 / total)}%"
+
+    summary = (
+        f"样本 {total} 条：平均每条 {total_lines / total:.1f} 行，"
+        f"3行以上占比 {pct(multi_line_3plus)}，含空行分段 {pct(blank_line_msgs)}，"
+        f"含“别…”叮嘱 {pct(nag_bie)}，“行/行吧”起手 {pct(xing_starter)}，"
+        f"带哈哈/表情 {pct(haha_or_emoji)}"
+        + (f"，纯括号旁白 {stage_dirs} 条" if stage_dirs else "")
+        + "。"
+    )
+    return {
+        "total": total,
+        "avg_lines": round(total_lines / total, 2),
+        "multi_line_3plus": multi_line_3plus,
+        "blank_line_msgs": blank_line_msgs,
+        "nag_bie": nag_bie,
+        "xing_starter": xing_starter,
+        "haha_or_emoji": haha_or_emoji,
+        "stage_dirs": stage_dirs,
+        "summary": summary,
+    }
 
 
 def _clip(value: Any, limit: int) -> str:
@@ -355,21 +428,30 @@ class AntiAIPlugin(Plugin):
         if len(assistants) < min_messages:
             return None
         module = await roles.find_module_by_title(self._db, role_id, MODULE_TITLE)
-        conversation = "\n".join(
-            f"{'我' if row.get('role') == 'assistant' else '对方'}：{_clip(row.get('text'), 240)}"
-            for row in rows[-80:]
-        )
+        conv_lines: list[str] = []
+        for row in rows[-80:]:
+            who = "我" if row.get("role") == "assistant" else "对方"
+            raw_lines = [
+                line.strip()
+                for line in str(row.get("text") or "").replace("\r\n", "\n").splitlines()
+                if line.strip()
+            ]
+            rendered = " / ".join(raw_lines)[:240]
+            conv_lines.append(f"{who}：{rendered}")
+        conversation = "\n".join(conv_lines)
         hints = [
             phrase
             for phrase in _HINTS
             if any(phrase in str(row.get("text") or "") for row in assistants)
         ]
+        metrics = analyze_style_metrics(assistants)
         return {
             "user": user,
             "role_id": role_id,
             "assistant_count": len(assistants),
             "conversation": conversation,
             "hints": hints[:8],
+            "metrics": metrics,
             "module": str(module.get("content") or "") if module else "",
         }
 
@@ -407,6 +489,7 @@ class AntiAIPlugin(Plugin):
         )
         prompt = _ANALYSIS_PROMPT.format(
             bot_name=bot_name,
+            metrics_summary=context["metrics"]["summary"],
             conversation=context["conversation"],
             current_module=context["module"][:1500] or "（还没有）",
             max_rules=max_rules,
@@ -504,6 +587,7 @@ class AntiAIPlugin(Plugin):
                     "changes": changes,
                     "confidence": confidence,
                     "hints": context["hints"],
+                    "metrics": context["metrics"],
                     "assistant_count": context["assistant_count"],
                 },
                 ts=now,

@@ -63,6 +63,18 @@ CAPABILITIES: tuple[Capability, ...] = (
         "长期事实、他的习惯、还没结束的话题都可以用这些工具维护。",
     ),
     Capability(
+        "更新此刻状态与修改今日日程",
+        ("update_status", "update_schedule"),
+        "life",
+        "决定换地方、去吃饭、摸鱼、开始做某事、去睡觉或临时改今天计划时，先调工具同步真实状态，绝不靠嘴编。",
+    ),
+    Capability(
+        "查自己的校园档案与课程表",
+        ("lookup_life_profile", "get_daily_schedule"),
+        "life",
+        "核对食堂档口菜品、教学/科研楼、图书馆、周边美食和今天/明天/本周固定课表时先查档案，不靠猜。",
+    ),
+    Capability(
         "想做但没有现成工具",
         ("record_autonomy_request",),
         "autonomy",

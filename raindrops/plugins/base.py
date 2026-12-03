@@ -55,6 +55,7 @@ class PluginContext:
     now: float = 0.0
     values: Mapping[str, Any] = field(default_factory=dict)
     registry: Any = None
+    trigger: str = "user"
 
 
 class Plugin:

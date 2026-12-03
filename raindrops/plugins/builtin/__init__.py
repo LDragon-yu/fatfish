@@ -2,6 +2,7 @@ from .anti_ai import AntiAIPlugin
 from .autonomy import AutonomyPlugin
 from .claude_bridge import ClaudeBridgePlugin
 from .douyin import DouyinPlugin
+from .life import LifePlugin
 from .memory import MemoryPlugin
 from .memewiki import MemeWikiPlugin
 from .proactive import ProactivePlugin
@@ -19,6 +20,7 @@ def builtin_plugins():
         RolePlugin(),
         AntiAIPlugin(),
         ProactivePlugin(),
+        LifePlugin(),
         AutonomyPlugin(),
         StudyPlugin(),
         DouyinPlugin(),

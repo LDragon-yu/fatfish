@@ -44,11 +44,12 @@ def test_context_contains_blocks_and_memory(tmp_path):
             system = messages[0]["content"]
 
             assert "[关系]" in system
-            assert "[关于对方]" in system
-            assert "喜欢语音" in system
+            assert "[情绪]" in system
             assert "[长期记忆]" in system
             assert "[未完成话题]" in system
             assert "面试" in system
+            # 与当前话题无关的用户标签不在闲聊回合硬塞
+            assert "喜欢语音" not in system
             assert "[现在]" in system
             assert messages[-1]["role"] == "user"
             assert sum(
@@ -57,6 +58,13 @@ def test_context_contains_blocks_and_memory(tmp_path):
                 if m["role"] == "user"
                 and "我有点担心面试" in str(m["content"])
             ) == 1
+
+            # 话题提到语音时才按需带出相关标签
+            voice_msgs = await builder.build(
+                user_id, "user", user_text="一会儿发语音聊吗"
+            )
+            assert "[关于对方]" in voice_msgs[0]["content"]
+            assert "喜欢语音" in voice_msgs[0]["content"]
         finally:
             await db.close()
 
@@ -78,12 +86,21 @@ def test_context_injects_relationship_notes_and_core_facts(tmp_path):
             )
 
             builder = ContextBuilder(db, settings)
-            messages = await builder.build(user_id, "user", user_text="今天干嘛")
-            system = messages[0]["content"]
-            assert "[关系近况]" in system
-            assert "最近聊得比较近" in system
-            assert "你在南京读书" in system
-            assert "去看了演唱会" in system
+            # 日常无关闲聊不硬塞无关记忆与重复关系近况
+            casual = await builder.build(user_id, "user", user_text="知道啦")
+            casual_sys = casual[0]["content"]
+            assert "[关系近况]" not in casual_sys
+            assert "你在南京读书" not in casual_sys
+            assert "去看了演唱会" not in casual_sys
+
+            # 话题命中时精准召回相关长期记忆
+            matched = await builder.build(user_id, "user", user_text="你在南京读书累不累")
+            assert "你在南京读书" in matched[0]["content"]
+
+            # 主动思考回合带出关系近况
+            proactive = await builder.build(user_id, "proactive")
+            assert "[关系近况]" in proactive[0]["content"]
+            assert "最近聊得比较近" in proactive[0]["content"]
         finally:
             await db.close()
 
@@ -213,10 +230,9 @@ def test_context_injects_address_prompt(tmp_path):
                 thought={"topic": "自主时间", "reason": "自主时间：做点自己的事"},
             )
             system = str(messages[0]["content"])
-            assert "[称呼]" in system
+            assert "[关系]" in system
             assert "你是 Doki" in system
             assert "[关于对方]" in system
-            assert "[相处边界]" in system
             assert "不要每条都回" in system
         finally:
             await db.close()

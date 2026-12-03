@@ -3,6 +3,9 @@ param(
     [string]$Root = "",
     [string]$NapCatDir = "",
     [string]$Python = "",
+    [string]$AgentBackend = "",
+    [switch]$ExternalAgentWorker,
+    [switch]$NoAgentWorker,
     [switch]$NoNapCat,
     [switch]$NoBrowser
 )
@@ -100,7 +103,7 @@ try {
 if ($coreRunning) {
     Write-Host "raindrops core 已在运行，跳过重复启动。"
 } else {
-    Write-Host "启动 raindrops core：$python -m raindrops"
+    Write-Host "启动 raindrops core（含内置 Agent 任务桥插件）：$python -m raindrops"
     Start-Process -FilePath "cmd.exe" -ArgumentList "/k", "`"$python`" -m raindrops" -WorkingDirectory $Root
 }
 
@@ -113,6 +116,28 @@ for ($i = 0; $i -lt 30; $i++) {
     } catch { }
 }
 
+function Start-ExternalAgentWorkerIfNeeded {
+    param([string]$PythonExe, [string]$RootDir, [string]$BackendName)
+    $existing = Get-CimInstance Win32_Process -ErrorAction SilentlyContinue |
+        Where-Object { $_.CommandLine -and $_.CommandLine -match "claude_bridge_worker\.py" } |
+        Select-Object -First 1
+    if ($existing) {
+        Write-Host "外部 Agent Worker 已在运行（PID $($existing.ProcessId)），跳过重复启动。"
+        return
+    }
+    $workerScript = Join-Path $RootDir "scripts\claude_bridge_worker.py"
+    if (-not (Test-Path $workerScript)) {
+        Write-Warning "找不到 Agent Worker 脚本：$workerScript"
+        return
+    }
+    $cmdArgs = "`"$PythonExe`" `"$workerScript`""
+    if ($BackendName) {
+        $cmdArgs += " --backend $BackendName"
+    }
+    Write-Host "启动外部本地 Agent Worker：$cmdArgs"
+    Start-Process -FilePath "cmd.exe" -ArgumentList "/k", $cmdArgs -WorkingDirectory $RootDir
+}
+
 if ($ready) {
     Write-Host "WebChat：http://127.0.0.1:8080"
     Write-Host "OneBot 反向 WS：ws://127.0.0.1:8080/onebot/ws"
@@ -120,6 +145,21 @@ if ($ready) {
         $healthInfo = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/health" -TimeoutSec 2
         if (-not $healthInfo.onebot.connected) {
             Write-Warning "core 已启动，但 OneBot 还没连上；请重启 NapCat/QQ，或在 NapCat 里重新连接。"
+        }
+        $ab = $healthInfo.agent_bridge
+        if (-not $NoAgentWorker) {
+            if ($ExternalAgentWorker -or $AgentBackend) {
+                Start-ExternalAgentWorkerIfNeeded -PythonExe $python -RootDir $Root -BackendName $AgentBackend
+            } elseif ($ab -and $ab.worker_alive) {
+                $modeLabel = if ($ab.mode -eq "plugin") { "插件自动托管" } else { "外部 Worker" }
+                Write-Host "本地 Agent 任务桥已在线：backend=$($ab.resolved_backend)（$modeLabel，可在「插件中心 → 本地 Agent 桥」随时切换任意 Agent）"
+            } elseif ($ab -and (-not $ab.auto_start_worker)) {
+                Write-Host "本地 Agent 桥已关闭插件自动托管，自动拉起独立外部 Worker…"
+                Start-ExternalAgentWorkerIfNeeded -PythonExe $python -RootDir $Root -BackendName $AgentBackend
+            } elseif (-not $ab) {
+                Write-Host "未检测到内置 Agent 桥状态（可能为旧版已运行 core），拉起独立外部 Worker…"
+                Start-ExternalAgentWorkerIfNeeded -PythonExe $python -RootDir $Root -BackendName $AgentBackend
+            }
         }
     } catch { }
     if (-not $NoBrowser) { Start-Process "http://127.0.0.1:8080" }

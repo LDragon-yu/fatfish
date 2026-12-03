@@ -614,26 +614,62 @@ class StudyPlugin(Plugin):
     async def context_blocks(self, ctx: PluginContext) -> list[str]:
         if not self.available or ctx.user_id is None or self._db is None:
             return []
-        notes = await self._db.search_knowledge_notes(
-            int(ctx.user_id), ctx.query, 3
+        from ....memory_graph import _anchor_terms
+
+        query_text = str(ctx.user_text or ctx.query or "").strip()
+        explicit_recent = any(
+            hint in query_text
+            for hint in (
+                "最近刷到", "最近看了", "看了什么", "看啥", "刷抖音",
+                "有什么新闻", "最近看", "看什么视频", "新进展",
+            )
         )
-        recent = await self._db.recent_knowledge_notes(int(ctx.user_id), 2)
+        anchors = _anchor_terms(query_text) if query_text else []
+
+        matched: list[dict[str, Any]] = []
+        if anchors:
+            notes = await self._db.search_knowledge_notes(
+                int(ctx.user_id), query_text, 4
+            )
+            for note in list(notes):
+                header = " ".join(
+                    [
+                        str(note.get("title") or ""),
+                        str(note.get("topic") or ""),
+                        str(note.get("tags") or ""),
+                    ]
+                ).lower()
+                body = str(note.get("summary") or "").lower()
+                if any(term in header for term in anchors):
+                    matched.append(note)
+                elif sum(1 for term in anchors if term in body) >= 2:
+                    matched.append(note)
+                if len(matched) >= 2:
+                    break
+
+        # 日常闲聊不硬塞无关自习/抖音笔记；仅在话题命中、用户主动问最近看了什么，或主动思考回合才注入。
+        if not matched and (explicit_recent or ctx.trigger != "user"):
+            matched = list(await self._db.recent_knowledge_notes(int(ctx.user_id), 1))
+
+        if not matched:
+            return []
+
         seen: set[int] = set()
         lines: list[str] = []
-        for note in list(notes) + list(recent):
+        for note in matched:
             note_id = int(note.get("id") or 0)
             if note_id and note_id in seen:
                 continue
             if note_id:
                 seen.add(note_id)
-            title = _clip(note.get("title"), 60)
-            summary = _clip(note.get("summary"), 400)
-            thought = _clip(note.get("thought"), 200)
+            title = _clip(note.get("title"), 36)
+            summary = _clip(note.get("summary"), 80)
+            thought = _clip(note.get("thought"), 55)
             if title and summary:
-                line = f"- {title}：{summary}"
+                line = f"- 《{title}》：{summary}"
                 if thought:
                     line += f"（我的想法：{thought}）"
                 lines.append(line)
         if not lines:
             return []
-        return ["[你最近自己看到的]\n" + "\n".join(lines[:5])]
+        return ["[你最近自己看到的]\n" + "\n".join(lines[:2])]

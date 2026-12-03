@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, Request, Uplo
 from fastapi.responses import FileResponse
 
 from . import (
+    announcements,
     memory_graph,
     prompt_review,
     prompts,
@@ -23,6 +24,9 @@ from . import (
     voices,
 )
 from .character import service as character_service
+from .life import planner as life_planner
+from .life import presets as life_presets
+from .life import service as life_service
 from .config import Settings
 from .runtime import runtime
 from .stickers import StickerLibrary
@@ -2092,6 +2096,18 @@ CLAUDE_TASK_STATUS = {
 def _agent_task_public(row: dict[str, Any]) -> dict[str, Any]:
     data = dict(row)
     data["status_label"] = CLAUDE_TASK_STATUS.get(str(data.get("status")), str(data.get("status")))
+    meta_raw = data.get("meta")
+    meta_obj: dict[str, Any] = {}
+    if isinstance(meta_raw, str) and meta_raw.strip():
+        try:
+            parsed_meta = json.loads(meta_raw)
+            if isinstance(parsed_meta, dict):
+                meta_obj = parsed_meta
+        except (TypeError, ValueError):
+            meta_obj = {}
+    elif isinstance(meta_raw, dict):
+        meta_obj = meta_raw
+    data["backend"] = str(meta_obj.get("backend") or "")
     raw = str(data.get("result") or "").strip()
     summary = ""
     if raw:
@@ -2120,13 +2136,30 @@ async def list_claude_tasks(
 
 @router.get("/claude/status")
 async def claude_bridge_status() -> dict[str, Any]:
+    plugin = (
+        runtime.plugins.get("claude_bridge")
+        if runtime.plugins is not None
+        else None
+    )
+    if plugin is not None and hasattr(plugin, "status_snapshot"):
+        return await plugin.status_snapshot()
+    from .agent_runner import AgentConfig, detect_available_backends, resolve_backend
+
     heartbeat = float(
         await runtime.db.get_stat(0, "claude_bridge_heartbeat", 0) or 0
     )
+    cfg = AgentConfig()
+    alive = bool(heartbeat and time.time() - heartbeat < 120)
     return {
-        "worker_alive": bool(heartbeat and time.time() - heartbeat < 120),
+        "worker_alive": alive,
+        "mode": "external" if alive else "stopped",
+        "auto_start_worker": False,
+        "backend": cfg.backend,
+        "resolved_backend": resolve_backend(cfg, runtime.settings),
+        "running_task_id": None,
         "heartbeat": heartbeat,
         "age_seconds": round(time.time() - heartbeat, 1) if heartbeat else None,
+        "available_backends": detect_available_backends(runtime.settings, cfg),
     }
 
 
@@ -2147,6 +2180,351 @@ async def cancel_claude_task(task_id: int) -> dict[str, Any]:
     if task is None:
         raise HTTPException(status_code=404, detail="任务不存在")
     await runtime.db.cancel_agent_task(task_id)
+    return {"ok": True}
+
+
+# ---------------- life profile, schedule, status & attention ----------------
+
+
+async def _role_or_404(role_id: int) -> dict[str, Any]:
+    role = await roles.get_role(runtime.db, int(role_id))
+    if role is None:
+        raise HTTPException(status_code=404, detail="角色不存在")
+    return role
+
+
+@router.get("/roles/{role_id}/life")
+async def get_role_life_api(role_id: int) -> dict[str, Any]:
+    await _role_or_404(role_id)
+    return await life_service.get_role_life(runtime.db, int(role_id))
+
+
+@router.put("/roles/{role_id}/life")
+async def put_role_life_api(role_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    await _role_or_404(role_id)
+    try:
+        return await life_service.upsert_role_profile(
+            runtime.db, int(role_id), payload or {}
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/roles/{role_id}/life/preset/bupt")
+async def apply_bupt_preset_api(
+    role_id: int, payload: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    await _role_or_404(role_id)
+    body = payload if isinstance(payload, dict) else {}
+    overwrite = bool(body.get("overwrite", False))
+    result = await life_presets.apply_bupt_preset(
+        runtime.db, int(role_id), overwrite=overwrite
+    )
+    life = await life_service.get_role_life(runtime.db, int(role_id))
+    return {"ok": True, **result, "life": life}
+
+
+@router.post("/roles/{role_id}/life/places")
+async def add_role_place_api(role_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    await _role_or_404(role_id)
+    try:
+        place = await life_service.add_role_place(
+            runtime.db, int(role_id), payload or {}
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "place": place}
+
+
+@router.put("/roles/{role_id}/life/places/{place_id}")
+async def update_role_place_api(
+    role_id: int, place_id: int, payload: dict[str, Any]
+) -> dict[str, Any]:
+    await _role_or_404(role_id)
+    try:
+        place = await life_service.update_role_place(
+            runtime.db, int(role_id), int(place_id), payload or {}
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "place": place}
+
+
+@router.delete("/roles/{role_id}/life/places/{place_id}")
+async def delete_role_place_api(role_id: int, place_id: int) -> dict[str, Any]:
+    await _role_or_404(role_id)
+    await life_service.delete_role_place(runtime.db, int(role_id), int(place_id))
+    return {"ok": True}
+
+
+@router.post("/roles/{role_id}/life/courses")
+async def add_role_course_api(role_id: int, payload: dict[str, Any]) -> dict[str, Any]:
+    await _role_or_404(role_id)
+    try:
+        course = await life_service.add_role_course(
+            runtime.db, int(role_id), payload or {}
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "course": course}
+
+
+@router.put("/roles/{role_id}/life/courses/{course_id}")
+async def update_role_course_api(
+    role_id: int, course_id: int, payload: dict[str, Any]
+) -> dict[str, Any]:
+    await _role_or_404(role_id)
+    try:
+        course = await life_service.update_role_course(
+            runtime.db, int(role_id), int(course_id), payload or {}
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "course": course}
+
+
+@router.delete("/roles/{role_id}/life/courses/{course_id}")
+async def delete_role_course_api(role_id: int, course_id: int) -> dict[str, Any]:
+    await _role_or_404(role_id)
+    await life_service.delete_role_course(runtime.db, int(role_id), int(course_id))
+    return {"ok": True}
+
+
+@router.get("/users/{user_id}/life")
+async def get_user_life_api(user_id: int) -> dict[str, Any]:
+    await _user_or_404(user_id)
+    values = {}
+    if runtime.plugins is not None and "life" in runtime.plugins.plugins:
+        try:
+            values = await runtime.plugins.user_plugin_values(int(user_id), "life")
+        except Exception:  # noqa: BLE001
+            values = {}
+    return await life_service.get_user_life_snapshot(
+        runtime.db,
+        runtime.settings,
+        int(user_id),
+        enable_random_sleep=bool(values.get("random_sleep_enabled", True)),
+    )
+
+
+@router.put("/users/{user_id}/life/status")
+async def put_user_life_status_api(
+    user_id: int, payload: dict[str, Any]
+) -> dict[str, Any]:
+    await _user_or_404(user_id)
+    body = payload or {}
+    if bool(body.get("auto")):
+        return await life_service.clear_status_override(
+            runtime.db, runtime.settings, int(user_id)
+        )
+    try:
+        return await life_service.set_user_status(
+            runtime.db,
+            runtime.settings,
+            int(user_id),
+            activity=str(body.get("activity") or ""),
+            activity_type=str(body.get("activity_type") or "leisure"),
+            place_name=str(body.get("place_name") or ""),
+            detail=str(body.get("detail") or ""),
+            duration_minutes=body.get("duration_minutes") or 60,
+            sleep_state=str(body.get("sleep_state") or "awake"),
+            is_override=True,
+            source="admin",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+
+@router.post("/users/{user_id}/life/schedule/regenerate")
+async def regenerate_user_schedule_api(
+    user_id: int, payload: dict[str, Any] | None = None
+) -> dict[str, Any]:
+    await _user_or_404(user_id)
+    body = payload if isinstance(payload, dict) else {}
+    use_llm = bool(body.get("use_llm", False))
+    enable_random = bool(body.get("enable_random_sleep", True))
+    llm = await runtime.llm_for(int(user_id)) if use_llm else None
+    await life_planner.ensure_daily_schedule(
+        runtime.db,
+        runtime.settings,
+        int(user_id),
+        llm=llm,
+        use_llm=use_llm,
+        enable_random_sleep=enable_random,
+        force=True,
+    )
+    await life_service.clear_status_override(
+        runtime.db, runtime.settings, int(user_id)
+    )
+    return await life_service.get_user_life_snapshot(
+        runtime.db,
+        runtime.settings,
+        int(user_id),
+        enable_random_sleep=enable_random,
+    )
+
+
+@router.post("/users/{user_id}/life/schedule/items")
+async def add_user_schedule_item_api(
+    user_id: int, payload: dict[str, Any]
+) -> dict[str, Any]:
+    await _user_or_404(user_id)
+    try:
+        item = await life_service.add_schedule_item(
+            runtime.db,
+            runtime.settings,
+            int(user_id),
+            payload or {},
+            source="admin",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "item": item}
+
+
+@router.put("/users/{user_id}/life/schedule/items/{item_id}")
+async def update_user_schedule_item_api(
+    user_id: int, item_id: int, payload: dict[str, Any]
+) -> dict[str, Any]:
+    await _user_or_404(user_id)
+    try:
+        item = await life_service.update_schedule_item(
+            runtime.db,
+            runtime.settings,
+            int(user_id),
+            int(item_id),
+            payload or {},
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "item": item}
+
+
+@router.delete("/users/{user_id}/life/schedule/items/{item_id}")
+async def delete_user_schedule_item_api(
+    user_id: int, item_id: int
+) -> dict[str, Any]:
+    await _user_or_404(user_id)
+    await life_service.delete_schedule_item(
+        runtime.db, int(user_id), int(item_id)
+    )
+    return {"ok": True}
+
+
+@router.post("/users/{user_id}/life/logs")
+async def add_user_life_log_api(
+    user_id: int, payload: dict[str, Any]
+) -> dict[str, Any]:
+    await _user_or_404(user_id)
+    body = payload or {}
+    try:
+        log_id = await life_service.append_life_log(
+            runtime.db,
+            runtime.settings,
+            int(user_id),
+            str(body.get("summary") or ""),
+            kind=str(body.get("kind") or "manual"),
+            place_name=str(body.get("place_name") or ""),
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    return {"ok": True, "id": log_id}
+
+
+# ---------------- owner announcements ----------------
+
+
+@router.get("/announcements")
+async def list_announcements_api(limit: int = 30) -> dict[str, Any]:
+    owner_row = await users.owner(runtime.db)
+    return {
+        "items": await announcements.list_announcements(
+            runtime.db, limit=limit
+        ),
+        "onebot_connected": bool(runtime.onebot.status().get("connected")),
+        "owner": (
+            {
+                "id": owner_row.get("id"),
+                "platform_id": owner_row.get("platform_id") or "",
+                "display_name": owner_row.get("display_name") or "",
+            }
+            if owner_row is not None
+            else None
+        ),
+    }
+
+
+@router.get("/announcements/{announcement_id}")
+async def get_announcement_api(announcement_id: int) -> dict[str, Any]:
+    item = await announcements.get_announcement(
+        runtime.db, int(announcement_id)
+    )
+    if item is None:
+        raise HTTPException(status_code=404, detail="公告不存在")
+    return {"announcement": item}
+
+
+@router.post("/announcements")
+async def create_announcement_api(payload: dict[str, Any]) -> dict[str, Any]:
+    body = payload if isinstance(payload, dict) else {}
+    raw_user_ids = body.get("user_ids")
+    user_ids = raw_user_ids if isinstance(raw_user_ids, list) else None
+    include_prefix = body.get("include_prefix", True)
+    include_owner = body.get("include_owner", True)
+    try:
+        item = await announcements.send_announcement(
+            runtime.db,
+            runtime.onebot,
+            runtime.engine.bus,
+            content=str(body.get("content") or ""),
+            title=str(body.get("title") or ""),
+            sender_label=str(body.get("sender_label") or "Owner"),
+            include_prefix=bool(include_prefix),
+            scope=str(
+                body.get("target_scope") or body.get("scope") or "active"
+            ),
+            include_owner=bool(include_owner),
+            user_ids=user_ids,
+            source="webui",
+        )
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ConnectionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True, "announcement": item}
+
+
+@router.post("/announcements/{announcement_id}/retry")
+async def retry_announcement_api(announcement_id: int) -> dict[str, Any]:
+    try:
+        item = await announcements.retry_failed_deliveries(
+            runtime.db,
+            runtime.onebot,
+            runtime.engine.bus,
+            int(announcement_id),
+        )
+    except KeyError as exc:
+        raise HTTPException(status_code=404, detail=str(exc)) from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except ConnectionError as exc:
+        raise HTTPException(status_code=503, detail=str(exc)) from exc
+    return {"ok": True, "announcement": item}
+
+
+@router.delete("/announcements/{announcement_id}")
+async def delete_announcement_api(announcement_id: int) -> dict[str, Any]:
+    removed = await announcements.delete_announcement(
+        runtime.db, int(announcement_id)
+    )
+    if not removed:
+        raise HTTPException(status_code=404, detail="公告不存在")
     return {"ok": True}
 
 

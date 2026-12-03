@@ -41,27 +41,27 @@ class MemoryPlugin(Plugin):
         ),
         SettingField(
             "core_limit",
-            "每轮注入核心记忆",
+            "每轮常驻核心记忆",
             "int",
-            10,
+            0,
             min=0,
             max=30,
-            help="高重要度的偏好/关系/事实，每轮都放进上下文。",
+            help="默认 0（严格按当前话题检索命中才注入，不每轮硬塞）；调大则常驻高重要度记忆。",
         ),
         SettingField(
             "recent_events",
             "最近事件兜底",
             "int",
-            2,
+            0,
             min=0,
             max=10,
-            help="即使没有关键词命中，也带上最近几条事件。",
+            help="默认 0（无命中时不硬塞最近事件）。",
         ),
         SettingField(
             "recall_limit",
             "按话题激活记忆",
             "int",
-            8,
+            4,
             min=1,
             max=20,
         ),
@@ -69,7 +69,7 @@ class MemoryPlugin(Plugin):
             "raw_limit",
             "检索原话条数",
             "int",
-            6,
+            2,
             min=0,
             max=20,
         ),
@@ -77,8 +77,8 @@ class MemoryPlugin(Plugin):
             "max_lines",
             "长期记忆最多几行",
             "int",
-            14,
-            min=4,
+            5,
+            min=1,
             max=30,
         ),
         SettingField(
@@ -151,17 +151,21 @@ class MemoryPlugin(Plugin):
             return []
         values = dict(ctx.values or self._values)
         recall_out: list[int] = []
+        core_limit = int(values.get("core_limit", 0))
         blocks = await build_memory_blocks(
             ctx.db,
             ctx.settings,
             int(ctx.user_id),
             ctx.query,
             ctx.user_text,
-            core_limit=int(values.get("core_limit", 10)),
-            recent_events=int(values.get("recent_events", 2)),
-            recall_limit=int(values.get("recall_limit", 8)),
-            raw_limit=int(values.get("raw_limit", 6)),
-            max_lines=int(values.get("max_lines", 14)),
+            core_limit=core_limit,
+            recent_events=int(values.get("recent_events", 0)),
+            recall_limit=int(values.get("recall_limit", 4)),
+            raw_limit=int(values.get("raw_limit", 2)),
+            max_lines=int(values.get("max_lines", 5)),
+            include_notes=(
+                ctx.trigger != "user" or ctx.user_text is None or core_limit > 0
+            ),
             recall_out=recall_out,
         )
         if (

@@ -5,7 +5,7 @@ cd /d "%~dp0"
 title Raindrops
 
 echo ==========================================
-echo   Raindrops 一键启动
+echo   Raindrops 一键启动（NapCat + 核心 + Agent 桥）
 echo   WebChat: http://127.0.0.1:8080
 echo ==========================================
 echo.

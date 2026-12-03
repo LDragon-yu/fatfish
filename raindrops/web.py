@@ -13,6 +13,9 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
 from . import state, users
+from .life import service as life_service
+from .character import mood as character_mood_mod
+from .character import service as character_service
 from .admin import router as admin_router
 from .runtime import runtime
 
@@ -35,8 +38,22 @@ async def _state_payload(user_id: int) -> dict:
     topics = await db.list_topics(user_id, ("open", "waiting"))
     thoughts = await db.list_pending_thoughts(user_id, 10)
     behavior = await state.get_behavior(db, user_id)
+    char_snap = await character_service.load_snapshot(db, user_id)
+    cmood = char_snap.get("mood") or {}
+    tier = int(cmood.get("tier", 3))
+    tier_label = (
+        character_mood_mod.MOOD_TIERS[tier]
+        if 0 <= tier < len(character_mood_mod.MOOD_TIERS)
+        else "平静"
+    )
     return {
         "mood": mood,
+        "character_mood": {
+            "tier": tier,
+            "tier_label": tier_label,
+            "cause": cmood.get("cause") or "",
+            "specials": cmood.get("specials") or [],
+        },
         "relationship": rel,
         "overall": state.overall(rel),
         "level": state.level(state.overall(rel)),
@@ -44,6 +61,9 @@ async def _state_payload(user_id: int) -> dict:
         "topics": topics,
         "thoughts": thoughts,
         "behavior": behavior,
+        "life": await life_service.get_user_life_snapshot(
+            db, runtime.settings, user_id
+        ),
     }
 
 
@@ -76,6 +96,17 @@ async def app_index() -> FileResponse:
 async def health() -> dict:
     settings = runtime.settings
     owner = await users.owner(runtime.db)
+    agent_bridge = None
+    bridge_plugin = (
+        runtime.plugins.get("claude_bridge")
+        if runtime.plugins is not None
+        else None
+    )
+    if bridge_plugin is not None and hasattr(bridge_plugin, "health_summary"):
+        try:
+            agent_bridge = await bridge_plugin.health_summary()
+        except Exception:  # noqa: BLE001 - health check must not fail
+            agent_bridge = None
     return {
         "ok": True,
         "bot_name": (
@@ -94,6 +125,7 @@ async def health() -> dict:
         "asr": runtime.asr is not None,
         "web": runtime.web_available,
         "onebot": runtime.onebot.status(),
+        "agent_bridge": agent_bridge,
     }
 
 
@@ -176,6 +208,16 @@ async def websocket_endpoint(websocket: WebSocket) -> None:
             while True:
                 result = await queue.get()
                 if int(result.user_id) != user_id:
+                    continue
+                if result.trigger == "announcement":
+                    for item in result.outgoing:
+                        await send_json(
+                            {
+                                "type": "notice",
+                                "kind": "announcement",
+                                "message": item.text,
+                            }
+                        )
                     continue
                 for item in result.outgoing:
                     if item.delay:

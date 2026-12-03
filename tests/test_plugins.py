@@ -107,7 +107,10 @@ def test_registry_can_disable_memory_plugin(tmp_path):
                 blocks = await registry.context_blocks(
                     user_id=user_id, query="", user_text=None, now=1.0
                 )
-                assert blocks == []
+                assert not any(
+                    "[关系近况]" in block or "[长期记忆]" in block
+                    for block in blocks
+                )
 
                 await registry.set_enabled("memory", True)
                 blocks = await registry.context_blocks(

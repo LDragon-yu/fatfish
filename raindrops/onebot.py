@@ -24,7 +24,7 @@ from .engine import Engine
 from .media import ocr_has_text
 from .qq_faces import QQ_FACE_NAMES
 from .stickers import StickerDescriptionCache
-from . import users
+from . import announcements, users
 
 logger = logging.getLogger(__name__)
 
@@ -465,6 +465,19 @@ class OneBotAdapter:
                 first <= numeric_id <= last for first, last in batch_ranges
             ):
                 continue
+            if (
+                str(user.get("role") or "") == "owner"
+                and not parsed["images"]
+                and not parsed["videos"]
+                and not parsed["records"]
+                and not parsed["mfaces"]
+                and announcements.parse_owner_announcement_command(
+                    parsed["text"]
+                )
+                is not None
+            ):
+                await self.engine.db.mark_onebot_seen(user_id, [mid])
+                continue
             candidates.append(parsed)
 
         if not candidates:
@@ -519,6 +532,8 @@ class OneBotAdapter:
         try:
             while True:
                 result = await self._queue.get()
+                if result.trigger == "announcement":
+                    continue
                 user = await users.get_user(self.engine.db, int(result.user_id))
                 if not users.is_active(user):
                     logger.warning(
@@ -567,6 +582,21 @@ class OneBotAdapter:
                 logger.info("收到未登记 QQ %s 的私聊，已记为 pending", sender_id)
             return
         user_id = int(user["id"])
+
+        if (
+            str(user.get("role") or "") == "owner"
+            and not parsed["images"]
+            and not parsed["videos"]
+            and not parsed["records"]
+            and not parsed["mfaces"]
+        ):
+            cmd = announcements.parse_owner_announcement_command(parsed["text"])
+            if cmd is not None:
+                asyncio.create_task(
+                    self._handle_owner_announcement(user, parsed, cmd),
+                    name=f"raindrops-owner-announce-{user_id}",
+                )
+                return
 
         # 5–8 秒防抖：连续发来的消息合并成一轮，避免逐条抢答
         self._batches.setdefault(user_id, []).append(parsed)
@@ -1338,6 +1368,115 @@ class OneBotAdapter:
                 logger.warning("发送 QQ 文字失败：%s", response)
                 return
             sent += 1
+
+    async def _handle_owner_announcement(
+        self,
+        user: dict[str, Any],
+        parsed: dict[str, Any],
+        cmd: dict[str, Any],
+    ) -> None:
+        user_id = int(user["id"])
+        mid = parsed.get("message_id")
+        if mid is not None and self.engine is not None:
+            if await self.engine.db.onebot_seen(user_id, str(mid)):
+                return
+            await self.engine.db.mark_onebot_seen(user_id, [str(mid)])
+
+        content = str(cmd.get("content") or "").strip()
+        if not content:
+            await self.send_direct_text(
+                user,
+                "【公告用法】\n"
+                "发送「/公告 公告内容」将以 Owner 身份向所有已启用用户广播。\n"
+                "发送「/公告! 公告内容」可同时发给自己留底/测试。",
+            )
+            return
+
+        include_owner = bool(cmd.get("include_owner"))
+        try:
+            ann = await announcements.send_announcement(
+                self.engine.db,
+                self,
+                self.engine.bus,
+                content=content,
+                include_owner=include_owner,
+                scope="active",
+                source="qq_command",
+                created_by_user_id=user_id,
+            )
+        except ValueError as exc:
+            msg = str(exc)
+            if "没有可发送的目标用户" in msg and not include_owner:
+                msg = (
+                    "当前没有其他已启用用户。"
+                    "如需发给自己测试，请使用「/公告! 内容」，"
+                    "或在 WebUI 管理台勾选「同时发给 Owner」。"
+                )
+            await self.send_direct_text(user, f"【公告回执】{msg}")
+            return
+        except Exception as exc:  # noqa: BLE001 - report error back to owner
+            logger.exception("Owner QQ 公告发送失败")
+            await self.send_direct_text(user, f"【公告回执】发送失败：{exc}")
+            return
+
+        lines = [
+            f"【公告回执 #{ann['id']}】已以 Owner 身份发送："
+            f"{ann['sent_count']}/{ann['total_targets']} 位用户送达。"
+        ]
+        failed = [
+            d for d in ann.get("deliveries") or [] if d.get("status") != "sent"
+        ]
+        if failed:
+            names = [
+                f"{d.get('display_name') or 'QQ ' + str(d.get('platform_id') or '')}"
+                f"({d.get('error') or '失败'})"
+                for d in failed[:5]
+            ]
+            lines.append("未送达：" + "、".join(names))
+        await self.send_direct_text(user, "\n".join(lines))
+
+    async def send_direct_text(
+        self,
+        user: dict[str, Any],
+        text: str,
+        *,
+        timeout: float = 15.0,
+    ) -> tuple[bool, str]:
+        """Direct single-message QQ send (no line splitting or typing delay)."""
+        raw_target = str(user.get("platform_id") or "").strip()
+        if not raw_target.isdigit():
+            return False, "无效的 QQ 号"
+        body = str(text or "").strip()
+        if not body:
+            return False, "消息内容为空"
+        target = int(raw_target)
+        try:
+            response = await self._call_action(
+                "send_private_msg",
+                {
+                    "user_id": target,
+                    "message": build_text_message(body),
+                },
+                timeout=timeout,
+            )
+        except Exception as exc:  # noqa: BLE001 - caller tracks per-user errors
+            return False, str(exc) or type(exc).__name__
+        if self._ok(response):
+            logger.info("发送 QQ 直发消息 -> %s", target)
+            return True, ""
+        if not response:
+            return False, "OneBot 无响应或超时"
+        detail = (
+            str(
+                response.get("wording")
+                or response.get("message")
+                or response.get("msg")
+                or ""
+            ).strip()
+            or f"retcode={response.get('retcode')}"
+        )
+        logger.warning("发送 QQ 直发消息失败 -> %s：%s", target, response)
+        return False, detail
 
     async def _call_action(
         self, action: str, params: dict[str, Any], timeout: float = 30.0

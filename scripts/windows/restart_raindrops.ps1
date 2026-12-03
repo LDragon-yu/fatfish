@@ -86,6 +86,12 @@ for ($i = 0; $i -lt 40; $i++) {
 if ($ready) {
     Write-Host "Raindrops 已重启：http://127.0.0.1:8080"
     Write-Host "记忆图谱：http://127.0.0.1:8080/app"
+    try {
+        $healthInfo = Invoke-RestMethod -Uri "http://127.0.0.1:8080/api/health" -TimeoutSec 2
+        if ($healthInfo.agent_bridge -and $healthInfo.agent_bridge.worker_alive) {
+            Write-Host "本地 Agent 任务桥已在线：backend=$($healthInfo.agent_bridge.resolved_backend)（$($healthInfo.agent_bridge.mode)）"
+        }
+    } catch { }
 } else {
     Write-Warning "core 还没起来，请看新打开的 core 窗口。"
 }

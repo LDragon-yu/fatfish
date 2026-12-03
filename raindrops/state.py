@@ -220,6 +220,18 @@ def render_relationship(rel: dict[str, float]) -> str:
     return "、".join(parts) + f"；综合好感 {score:.0f}（{level(score)}）"
 
 
+def render_relationship_natural(rel: dict[str, float]) -> str:
+    """精简自然的关系表述，供日常对话系统提示词使用，不报 RPG 数值矩阵。"""
+    score = overall(rel)
+    base = f"关系程度：{level(score)}"
+    grudge = float(rel.get("grudge", 0) or 0)
+    if grudge >= 45:
+        return f"{base}（心里还有点气/芥蒂）"
+    if grudge >= 25:
+        return f"{base}（心里略有一点别扭）"
+    return base
+
+
 def _human_age(seconds: float) -> str:
     seconds = max(0.0, seconds)
     if seconds < 60:
@@ -327,38 +339,14 @@ async def profile_summary(db: Database, user_id: int, now: float) -> str:
     if tags:
         tag_parts = []
         for tag in tags[:8]:
-            confidence = float(tag.get("confidence") or 0)
             evidence = str(tag.get("evidence") or "").strip()
-            extra = f"，{evidence}" if evidence else ""
-            tag_parts.append(f"{tag['tag']}：{tag['value']}（{confidence:.1f}{extra}）")
-        lines.append("- 标签：" + "；".join(tag_parts))
-    else:
-        lines.append("- 标签：还没有足够数据")
-
-    user_latency_count = int(behavior.get("user_reply_latency_count") or 0)
-    user_latency = (
-        float(behavior.get("user_reply_latency_sum") or 0) / user_latency_count
-        if user_latency_count
-        else None
-    )
-    assistant_latency_count = int(behavior.get("assistant_reply_latency_count") or 0)
-    assistant_latency = (
-        float(behavior.get("assistant_reply_latency_sum") or 0) / assistant_latency_count
-        if assistant_latency_count
-        else None
-    )
-    proactive_sent = int(behavior.get("proactive_sent") or 0)
-    proactive_replied = int(behavior.get("proactive_replied") or 0)
-    proactive_rate = proactive_replied / proactive_sent if proactive_sent else None
-
-    stats_parts = []
-    if user_latency is not None:
-        stats_parts.append(f"对方平均 {user_latency:.0f} 秒回你")
-    if assistant_latency is not None:
-        stats_parts.append(f"你平均 {assistant_latency:.0f} 秒回对方")
-    if proactive_rate is not None:
-        stats_parts.append(f"主动消息回复率 {proactive_rate:.0%}")
-    stats_parts.append(f"活跃时段 {active_hours_summary(behavior.get('active_hours'))}")
-    lines.append("- 统计：" + "；".join(stats_parts))
+            extra = f"（{evidence}）" if evidence else ""
+            tag_parts.append(f"{tag['tag']}：{tag['value']}{extra}")
+        lines.append("- 平时印象：" + "；".join(tag_parts))
+    active = active_hours_summary(behavior.get("active_hours"))
+    if active and active != "暂无足够数据":
+        lines.append(f"- 常见活跃时段：{active}")
+    elif not lines:
+        lines.append("- 暂时还没攒下多少印象")
 
     return "\n".join(lines)

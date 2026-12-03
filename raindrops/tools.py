@@ -11,6 +11,8 @@ from .character import mood as character_mood
 from .character import service as character_service
 from .config import Settings
 from .db import Database
+from .life import service as life_service
+from .llm import split_thinking_tags
 from .memory_graph import memory_title
 from .models import Outgoing
 from .stickers import StickerLibrary
@@ -37,32 +39,33 @@ def _fn(
     }
 
 
-TOOLS: list[dict[str, Any]] = [    _fn(
+TOOLS: list[dict[str, Any]] = [
+    _fn(
         "send_text",
-        "发一条文字消息。所有要发出去的文字都用这个工具，不要用普通回复重复。",
+        "发一条文字消息（不要再用普通文本重复）。",
         {
-            "text": {"type": "string", "description": "要发送的文字"},
-            "delay": {"type": "number", "description": "发送前等待秒数，默认 0"},
+            "text": {"type": "string", "description": "消息文字"},
+            "delay": {"type": "number", "description": "延迟秒数，默认 0"},
         },
         ["text"],
     ),
     _fn(
         "send_voice",
-        "发一条语音。默认 siliconflow=你的克隆音色；也可以 moli=MiMo 备用音色，clone 等同克隆音色。长内容也可以发语音。",
+        "发一条语音消息。",
         {
-            "text": {"type": "string", "description": "要念出来的文字"},
-            "delay": {"type": "number", "description": "发送前等待秒数，默认 0"},
+            "text": {"type": "string", "description": "语音文字"},
+            "delay": {"type": "number", "description": "延迟秒数，默认 0"},
             "voice": {
                 "type": "string",
                 "enum": ["siliconflow", "moli", "clone"],
-                "description": "siliconflow=你的克隆音色（默认），moli=MiMo 备用音色，clone=克隆音色",
+                "description": "默认 siliconflow",
             },
         },
         ["text"],
     ),
     _fn(
         "send_burst",
-        "一次发多条消息，按顺序执行，每条有自己的延迟。适合连续发几条语音或文字。",
+        "按顺序连续发送多条文字或语音消息。",
         {
             "messages": {
                 "type": "array",
@@ -85,48 +88,44 @@ TOOLS: list[dict[str, Any]] = [    _fn(
     ),
     _fn(
         "search_stickers",
-        "从聊天记录里的图片表情包库按情绪、画面或动作搜索。先用它找，再用 send_sticker 发；"
-        "query 用 2–6 个字，例如 无语、开心、抱抱、猫猫。",
+        "按 2–6 字情绪/画面词搜图片表情包，再配 send_sticker 发送。",
         {
-            "query": {"type": "string", "description": "想找的表情情绪或画面，2–6 个字"},
-            "limit": {"type": "integer", "description": "返回几条，1–10，默认 5"},
+            "query": {"type": "string", "description": "情绪或画面词"},
+            "limit": {"type": "integer", "description": "1–10，默认 5"},
         },
         ["query"],
     ),
     _fn(
         "send_sticker",
-        "发一张图片表情包。sticker_id 必须来自 search_stickers 的结果；一次只发一张。",
+        "发一张图片表情包（id 来自 search_stickers，一次一张）。",
         {
-            "sticker_id": {"type": "string", "description": "search_stickers 返回的 id"},
-            "delay": {"type": "number", "description": "发送前等待秒数，默认 0"},
+            "sticker_id": {"type": "string"},
+            "delay": {"type": "number"},
         },
         ["sticker_id"],
     ),
     _fn(
         "schedule_think",
-        "安排下一次主动思考。只有在确实有具体时间点、要等的结果或新事时才用；不要因为对方没回就安排检查。",
+        "仅在有明确时间点或待等结果时安排下次主动思考。",
         {
-            "in_minutes": {"type": "number", "description": "多少分钟后再想，5–720"},
-            "reason": {"type": "string", "description": "为什么想起这件事"},
+            "in_minutes": {"type": "number", "description": "5–720 分钟"},
+            "reason": {"type": "string"},
         },
         ["in_minutes", "reason"],
     ),
     _fn(
         "open_topic",
-        "开一个未完成话题，并可安排到期检查。比如面试、看展、等通知；不要为了没回复反复检查。",
+        "记录一个未完成话题（如面试、约会、等通知）。",
         {
-            "name": {"type": "string", "description": "话题名"},
+            "name": {"type": "string"},
             "importance": {"type": "integer", "description": "1–5，默认 3"},
-            "next_check_minutes": {
-                "type": "number",
-                "description": "可选：多少分钟后再看这个话题",
-            },
+            "next_check_minutes": {"type": "number"},
         },
         ["name"],
     ),
     _fn(
         "update_topic",
-        "更新话题状态（open/waiting/closed），可重新安排检查。",
+        "更新未完成话题状态（open/waiting/closed）。",
         {
             "name": {"type": "string"},
             "status": {"type": "string", "enum": ["open", "waiting", "closed"]},
@@ -136,13 +135,13 @@ TOOLS: list[dict[str, Any]] = [    _fn(
     ),
     _fn(
         "close_topic",
-        "结束一个话题，之后不再主动提；用户重新提起时可以再打开。",
+        "结束一个话题，之后不再主动提起。",
         {"name": {"type": "string"}},
         ["name"],
     ),
     _fn(
         "update_tag",
-        "记录或修正你观察到的用户习惯/偏好。要带证据和置信度，不要从一句话过度推断。",
+        "记录或修正对方习惯/偏好（需有明确依据）。",
         {
             "tag": {"type": "string"},
             "value": {"type": "string"},
@@ -153,7 +152,7 @@ TOOLS: list[dict[str, Any]] = [    _fn(
     ),
     _fn(
         "remember",
-        "存一条长期记忆：事实、偏好、事件、关系印象、约定、经验或情绪记忆。",
+        "存一条长期记忆（事实、偏好、事件、约定等）。",
         {
             "kind": {
                 "type": "string",
@@ -175,55 +174,48 @@ TOOLS: list[dict[str, Any]] = [    _fn(
     ),
     _fn(
         "forget",
-        "删除/停用相关记忆和话题。用户说别记了、忘了这件事时用。",
+        "删除或停用相关记忆和话题（对方说别记/忘掉时用）。",
         {"query": {"type": "string"}},
         ["query"],
     ),
     _fn(
         "web_search",
-        "查最新公开信息：新闻、资料、论文线索、事实核对、最近发生了什么。"
-        "用简短关键词，不要搜索聊天对象的隐私。返回标题、链接和摘要。",
+        "联网搜索公开新闻、事实或资料（不搜聊天隐私）。",
         {
-            "query": {"type": "string", "description": "搜索词，最多 128 字"},
-            "count": {
-                "type": "integer",
-                "description": "可选：返回几条，默认按配置，最多 20",
-            },
+            "query": {"type": "string", "description": "简短关键词"},
+            "count": {"type": "integer"},
         },
         ["query"],
     ),
     _fn(
         "web_fetch",
-        "打开一个 http(s) 链接并读正文。用于看搜索结果里的网页、论文详情页、博客或别人发来的链接；"
-        "读论文/长文时优先用它；不要打开本机、内网或带账号密码的地址。",
+        "读取一个公开 http(s) 网页正文。",
         {
-            "url": {"type": "string", "description": "完整的 http/https 链接"},
+            "url": {"type": "string"},
         },
         ["url"],
     ),
     _fn(
         "update_state",
-        "小幅更新自己的情绪和关系数值。普通聊天 0–±1，明显事件 ±2，极端才 ±5。",
+        "小幅调整情绪与关系数值（普通 ±1，明显事件 ±2）。",
         {
             "emotion_deltas": {
                 "type": "object",
                 "additionalProperties": {"type": "number"},
-                "description": "如 {\"joy\": 1, \"lonely\": -1, \"energy\": -2}",
             },
             "relationship_deltas": {
                 "type": "object",
                 "additionalProperties": {"type": "number"},
-                "description": "如 {\"intimacy\": 1, \"trust\": 1}",
             },
         },
         [],
     ),
     _fn(
         "no_op",
-        "现在不想说话/不适合发消息。用户消息也可以用；对方只是分享、在忙或说别回时，不回是正常的。只有确实有具体时间点时才安排下次，不要因为没回复就反复检查。",
+        "现在不回复（对方结束话题、在忙或不想说话时调用）。",
         {
             "reason": {"type": "string"},
-            "next_think_minutes": {"type": "number", "description": "可选：下次再想"},
+            "next_think_minutes": {"type": "number"},
         },
         ["reason"],
     ),
@@ -269,6 +261,146 @@ def _clamp(value: float, low: float, high: float) -> float:
 
 # 入站语音会显示成 [语音：转写]，模型偶尔会照抄成普通文本。发送前兜底改回语音。
 _VOICE_MARKER = re.compile(r"\s*\[语音\s*[:：]\s*(.*?)\s*\]\s*", re.S)
+_MULTI_BLANK_LINES = re.compile(r"\n[ \t]*\n+")
+_MD_BOLD = re.compile(r"\*\*([^*\n]{1,40})\*\*")
+_STAGE_DIRECTION = re.compile(r"^[（(][^（）()]{2,120}[）)]$")
+
+_THINK_TAG_ANY_RE = re.compile(
+    r"</?(?:think|thought|thinking|reasoning)\b[^>]*>", re.IGNORECASE
+)
+_PAREN_META_RE = re.compile(
+    r"[（(][^（）()\n]{0,12}"
+    r"(?:我要不要(?:发|回|说|问|提)|要不要(?:发|回|问|提)|"
+    r"还是(?:别发|不发|不回|发|回)|"
+    r"按人设|结合上下文|结合记忆|不要追问太多|简单自然一点|"
+    r"轻松回一句|简短回应|先不(?:发|回)消息|思考一下怎么回)"
+    r"[^（）()\n]{0,100}[）)]"
+)
+_DRAFT_DIRECTIVE_RE = re.compile(
+    r"(?:^|\n)\s*"
+    r"(?:(?:(?:嗯|好|行|算了)[，,、\s]*)?(?:那就|还是|干脆|最终|直接|可以|改成)?(?:回|回复|发)|"
+    r"思考过程|内心思考|草稿|最终回复|回复内容)[：:]"
+)
+_META_SELF_TALK_RE = re.compile(
+    r"(?:简单自然一点|轻松回一句|不要追问太多|简短回应|"
+    r"按人设(?:来|可以|应该)|保持人设|结合上下文|长期记忆中|"
+    r"(?:调用|用|执行|just|call)\s*(?:no_op|send_text|send_voice|send_burst|schedule_think)\b)"
+    r"[。！!，,\s]*"
+)
+_EN_META_RE = re.compile(
+    r"(?:^|\n)\s*(?:User just said|He says|She says|Current status:|"
+    r"Respond naturally|Keep it short|Light response\.)",
+    re.IGNORECASE,
+)
+_DRAFT_LINE_PREFIX_RE = re.compile(
+    r"^\s*(?:(?:嗯|好|行|算了)[，,、\s]*)?"
+    r"(?:那就|还是|干脆|最终|直接|可以|改成)?(?:回|回复|发)[：:]\s*"
+)
+_PURE_META_HEADER_RE = re.compile(
+    r"^\s*(?:思考过程|内心思考|草稿|最终回复|回复内容)[：:]\s*"
+)
+
+
+def detect_thinking_leak(text: str) -> str | None:
+    """检测外发正文是否疑似混入模型思考过程、括号自审或反复改稿痕迹。"""
+    raw = str(text or "")
+    if not raw.strip():
+        return None
+    if _THINK_TAG_ANY_RE.search(raw):
+        return "think_tag"
+    if _PAREN_META_RE.search(raw):
+        return "paren_meta"
+    if _DRAFT_DIRECTIVE_RE.search(raw):
+        return "draft_directive"
+    if _META_SELF_TALK_RE.search(raw):
+        return "meta_self_talk"
+    if _EN_META_RE.search(raw):
+        return "en_meta"
+    return None
+
+
+def sanitize_outgoing_text(text: str) -> str:
+    """轻量清洗 AI 排版痕迹：剥离思考标签、折叠多空行散文诗、去掉偶发 Markdown 粗体星号。"""
+    stripped, _ = split_thinking_tags(str(text or ""))
+    cleaned = stripped.replace("\r\n", "\n").replace("\r", "\n").strip()
+    if not cleaned:
+        return ""
+    # 逐行去多余首尾空格并合并连续空行，保留单换行给 QQ 拆条。
+    lines = [line.strip() for line in cleaned.splitlines()]
+    cleaned = "\n".join(lines)
+    cleaned = _MULTI_BLANK_LINES.sub("\n", cleaned).strip()
+    if "```" not in cleaned:
+        cleaned = _MD_BOLD.sub(r"\1", cleaned)
+    return cleaned
+
+
+def fallback_strip_thinking_leak(text: str) -> str:
+    """当二次净化不可用时，按确定性规则剥离思考泄漏并只保留最后定稿段。"""
+    stripped, _ = split_thinking_tags(str(text or ""))
+    raw_lines = [
+        line.strip()
+        for line in stripped.replace("\r\n", "\n").replace("\r", "\n").splitlines()
+        if line.strip()
+    ]
+    if not raw_lines:
+        return ""
+
+    segments: list[list[str]] = [[]]
+    had_revision = False
+    for line in raw_lines:
+        if _EN_META_RE.match(line):
+            had_revision = True
+            if segments[-1]:
+                segments.append([])
+            continue
+
+        line_had_revision = False
+        if _PAREN_META_RE.search(line):
+            line_had_revision = True
+            line = _PAREN_META_RE.sub("", line).strip()
+
+        header_match = _PURE_META_HEADER_RE.match(line)
+        if header_match:
+            line_had_revision = True
+            header = header_match.group(0)
+            rest = line[len(header) :].strip()
+            if "最终回复" in header or "回复内容" in header:
+                line = rest
+            else:
+                line = ""
+
+        if _DRAFT_LINE_PREFIX_RE.match(line):
+            line_had_revision = True
+            line = _DRAFT_LINE_PREFIX_RE.sub("", line).strip()
+
+        meta_matches = list(_META_SELF_TALK_RE.finditer(line))
+        if meta_matches:
+            line_had_revision = True
+            line = line[meta_matches[-1].end() :].strip()
+
+        if line_had_revision:
+            had_revision = True
+            if segments[-1]:
+                segments.append([])
+
+        if line and not detect_thinking_leak(line):
+            segments[-1].append(line)
+
+    non_empty = [seg for seg in segments if seg]
+    if not non_empty:
+        return ""
+    chosen = "\n".join(non_empty[-1]) if had_revision else "\n".join(
+        line for seg in non_empty for line in seg
+    )
+    return sanitize_outgoing_text(chosen)
+
+
+def is_stage_direction(text: str) -> bool:
+    """判断整条输出是否只是括号包裹的内部旁白/动作描写（不应发到 QQ）。"""
+    cleaned = str(text or "").strip()
+    if not cleaned or "\n" in cleaned:
+        return False
+    return bool(_STAGE_DIRECTION.fullmatch(cleaned))
 
 
 class ToolExecutor:
@@ -342,10 +474,24 @@ class ToolExecutor:
                         )
                     except Exception:  # noqa: BLE001 - audit must not break tools
                         pass
+                    if bool(result.get("ok", True)):
+                        try:
+                            await life_service.record_tool_footprint(
+                                self.db, self.settings, self.user_id, name, args, now=now
+                            )
+                        except Exception:  # noqa: BLE001 - footprint is best effort
+                            pass
                     return result
             return {"ok": False, "error": f"未知工具：{name}"}
         try:
             result = await handler(args, now)
+            if bool(result.get("ok", True)):
+                try:
+                    await life_service.record_tool_footprint(
+                        self.db, self.settings, self.user_id, name, args, now=now
+                    )
+                except Exception:  # noqa: BLE001 - footprint is best effort
+                    pass
             try:
                 await character_service.on_tool_call(
                     self.db, self.user_id, name, args,
@@ -367,7 +513,9 @@ class ToolExecutor:
         voice: str | None,
         now: float,
     ) -> dict[str, Any]:
-        text = text.strip()
+        text = sanitize_outgoing_text(text)
+        if detect_thinking_leak(text):
+            text = fallback_strip_thinking_leak(text)
         if not text:
             return {"ok": False, "error": "消息内容为空"}
         voice_enabled = True
@@ -823,7 +971,7 @@ class ToolExecutor:
         next_minutes = args.get("next_think_minutes")
         if next_minutes is not None and self._scheduled_in_turn:
             result["deduped"] = True
-            result["note"] = "这一轮已经安排过下次思考，不再重复排。"
+            result["note"] = "这一轮 no_op 已经安排过下次思考，不再重复排。"
             return result
         if next_minutes is not None:
             min_minutes, max_minutes = self._think_bounds()

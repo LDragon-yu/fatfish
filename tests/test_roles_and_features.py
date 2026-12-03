@@ -91,14 +91,14 @@ def test_per_user_plugin_switches(tmp_path):
             builder = ContextBuilder(db, settings)
             builder.plugins = registry
             messages = await builder.build(
-                user_id, "user", user_text="在吗"
+                user_id, "user", user_text="记得那条长期事实吗"
             )
             assert "这是一条只应该出现在记忆里的长期事实。" not in messages[0]["content"]
 
             await registry.set_user_enabled(user_id, "memory", None)
             assert await registry.is_enabled_for(user_id, "memory") is True
             messages = await builder.build(
-                user_id, "user", user_text="在吗"
+                user_id, "user", user_text="记得那条长期事实吗"
             )
             assert "这是一条只应该出现在记忆里的长期事实。" in messages[0]["content"]
 
